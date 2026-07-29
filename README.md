@@ -1,12 +1,32 @@
-# MusicXML Score Analyzer with AI
+# MIAL — Music Interactive Analysis Lab
 
-A modern web application for MusicXML score analysis, combining traditional music theory with the power of Artificial Intelligence.
+A modern web application for MusicXML score analysis, powered by [music21](https://web.mit.edu/music21/) and [Verovio](https://www.verovio.org/), with **optional** AI integration (Bring Your Own Key).
 
-![Application Screenshot](static/screenshot.png) *Note: Add a screenshot here if desired.*
+> **MIAL is not an AI system.** It is a musicological analysis tool built on the Python library music21. All core analysis features — melodic, harmonic, structural, and symmetry analysis — run entirely through music21, without any AI component. The AI integration is an optional module that requires the user to supply their own API key; it is disabled by default.
+
+![Application Screenshot](static/screenshot.png)
+
+## Citing MIAL
+
+If you use MIAL in your research, please cite:
+
+> Alves, Miguel. (2025). MIAL — Music Interactive Analysis Lab (v0.7.1.1). Zenodo. https://doi.org/10.5281/zenodo.17834711
+
+## AI Transparency Notice
+
+MIAL includes an **optional** AI integration module that allows users to connect to large language models (OpenAI, Ollama, LM Studio, or other OpenAI-compatible endpoints) for contextual analysis of musicological data. This module:
+
+- Is **disabled by default** — no AI functionality is active without explicit user configuration.
+- Requires the user to **provide their own API key** (Bring Your Own Key / BYOK). MIAL does not include, distribute, or host any language model.
+- Functions as a **pass-through**: MIAL sends the user's prompt along with analysis data extracted by music21 to the user's chosen endpoint, and displays the response.
+
+Under the [EU AI Act (Regulation 2024/1689), Article 50(4)](https://eur-lex.europa.eu/eli/reg/2024/1689), the obligation to disclose AI-generated content falls on the **deployer** (the user who activates the AI feature and generates content), not on the tool provider. MIAL is not a generative AI system within the meaning of Article 3(60) or Article 50(2) of the AI Act.
+
+Users who activate the AI integration and publish AI-assisted analysis are responsible for appropriate disclosure in accordance with applicable law and academic integrity standards.
 
 ## 🚀 Main Features
 
-### 🎼 Musical Analysis
+### 🎼 Musical Analysis (music21 — no AI required)
 *   **MusicXML Upload:** Support for `.xml` and `.musicxml` files.
 *   **General Information:** Automatic extraction of title, key, measures, instruments, and time signatures.
 *   **Melodic Analysis:**
@@ -34,17 +54,15 @@ A modern web application for MusicXML score analysis, combining traditional musi
     *   Measure range selection (start/end)
     *   Zoom controls (20% to 200%)
     *   Full scrolling support
-*   **AI Analysis Integration:** Analyze selected measure ranges with AI
-*   **Musical Assistant Chatbot:** Real-time questions and clarifications about comparative analysis
 
-### 🤖 AI Integration
-*   **AI Panel:** Integrated into each report section for deep contextual analysis.
+### 🤖 Optional AI Integration (BYOK — disabled by default)
+*   **AI Panel:** Integrated into each report section for deep contextual analysis. **Only available after the user configures an API key.**
 *   **Model Flexibility:**
     *   **Online:** Compatible with OpenAI (GPT-3.5, GPT-4, etc.).
     *   **Local:** Compatible with LM Studio, LocalAI, and Ollama.
 *   **Customizable Prompts:** Prompt editor to save your favorite analysis instructions.
-*   **Automatic Context:** The prompt sent to the AI automatically includes the section title and analyzed data.
-*   **Comparison Analysis:** Dedicated prompts for comparative AI analysis
+*   **Automatic Context:** The prompt sent to the AI automatically includes the section title and analyzed data extracted by music21.
+*   **Musical Assistant Chatbot:** Real-time questions and clarifications (Comparison tab). **Requires user-provided API key.**
 
 ### 🔄 Advanced Analysis Tab
 *   **Symmetry Analysis (Tonal vs Serial):**
@@ -91,8 +109,8 @@ A modern web application for MusicXML score analysis, combining traditional musi
 ### Steps
 1.  **Clone the repository:**
     ```bash
-    git clone [repository-url]
-    cd [folder-name]
+    git clone https://github.com/AMDista/MIAL---Music-Interactive-Analysis-Lab.git
+    cd MIAL---Music-Interactive-Analysis-Lab
     ```
 
 2.  **Create a virtual environment (optional, but recommended):**
@@ -114,17 +132,19 @@ A modern web application for MusicXML score analysis, combining traditional musi
 5.  **Access in browser:**
     Open `http://127.0.0.1:8080`
 
+> **Note:** MIAL runs fully functional without any AI configuration. All musicological analysis features work out of the box using music21. AI features only become available after configuring an API key in Advanced Options.
+
 ## ⚙️ AI Configuration
 
-To use AI features, go to **Advanced Options** (gear icon in the top right corner):
+To use AI features, go to **Advanced Options** (gear icon in the top right corner). **AI features are disabled by default and require a user-provided API key (BYOK).**
 
 ### OpenAI (Online)
 1.  In "Remote API", enter the URL (default: `https://api.openai.com/v1`).
 2.  Enter your OpenAI **API Key**.
 3.  Set the model (e.g., `gpt-3.5-turbo`).
 
-### LM Studio / LocalAI (Local)
-1.  In "Local API", enter your local server URL (e.g., `http://localhost:1234/v1` for LM Studio).
+### LM Studio / Ollama (Local)
+1.  In "Local API", enter your local server URL (e.g., `http://localhost:1234/v1` for LM Studio, `http://localhost:11434/v1` for Ollama).
 2.  The API Key can be any string if not required.
 3.  Set the name of the model loaded on your local server.
 
@@ -185,8 +205,6 @@ Please analyze the following melodic characteristics:
 - **`config.json`**: User settings (API keys, theme, context phrases, custom prompts) - automatically created on first run
 - **`config/ai_models.json`**: Default AI model configurations and base prompt templates
 - **`config/README.md`**: Detailed documentation of the configuration system
-
-
 
 ## 📂 Project Structure
 
@@ -250,6 +268,10 @@ Please analyze the following melodic characteristics:
 - AI integration with OpenAI and local models
 - Theme switching (Dark/Light mode)
 - Report generation and export
+
+## License
+
+This project is licensed under **CC BY 4.0** — see the [Zenodo record](https://doi.org/10.5281/zenodo.17834711) for details.
 
 ## 🤝 Contribution
 
