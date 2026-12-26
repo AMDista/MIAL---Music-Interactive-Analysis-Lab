@@ -4875,6 +4875,7 @@ let harmonyHumana = null;
 let harmonyDraft = null;
 let harmonyReviewIdx = 0;
 let harmonySvgCache = {};
+let harmonyAnnotatedState = { open: false, scope: 'part', page: 1, pages: 1, refreshTimer: null };
 
 function resetHarmonyState() {
     harmonyPreflightData = null;
@@ -4884,17 +4885,20 @@ function resetHarmonyState() {
     harmonyDraft = null;
     harmonyReviewIdx = 0;
     harmonySvgCache = {};
+    harmonyAnnotatedState = { open: false, scope: 'part', page: 1, pages: 1, refreshTimer: null };
     const empty = document.getElementById('harmony-empty');
     const pre = document.getElementById('harmony-preflight');
     const prop = document.getElementById('harmony-proposal');
     const llm = document.getElementById('harmony-llm-panel');
     const review = document.getElementById('harmony-review-panel');
+    const annotated = document.getElementById('harmony-annotated-panel');
     const staff = document.getElementById('harmony-staff-panel');
     if (empty) empty.style.display = 'block';
     if (pre) { pre.style.display = 'none'; pre.innerHTML = ''; }
     if (prop) { prop.style.display = 'none'; prop.innerHTML = ''; }
     if (llm) { llm.style.display = 'none'; llm.innerHTML = ''; }
     if (review) { review.style.display = 'none'; review.innerHTML = ''; }
+    if (annotated) { annotated.style.display = 'none'; annotated.innerHTML = ''; }
     if (staff) staff.style.display = 'none';
 }
 
@@ -5336,6 +5340,7 @@ async function harmonyRequestLLM() {
         harmonyDraft = null;
         renderHarmonyLlmPanel();
         renderHarmonyReviewPanel();
+        harmonyRefreshAnnotatedSoon();
     } catch (error) {
         if (btn) { btn.disabled = false; btn.textContent = 'Pedir leitura ao LLM'; }
         if (err) err.textContent = 'Erro: ' + error.message;
@@ -5453,6 +5458,7 @@ function renderHarmonyReviewPanel() {
             <h3>4. Revisão humana — proposta na pauta e partitura final</h3>
             <div class="harmony-actions">
                 <button class="btn-primary harmony-small-btn" id="harmony-correct-btn" onclick="harmonyLlmCorrect()">Corrigir com o LLM (usando confirmados)</button>
+                <button class="btn-primary harmony-small-btn" id="harmony-annotated-btn" onclick="harmonyToggleAnnotatedScore()">Ver partitura anotada</button>
                 <button class="btn-primary harmony-small-btn" id="harmony-export-xml-btn" onclick="harmonyExportScore('musicxml')">Gerar MusicXML</button>
                 <button class="btn-primary harmony-small-btn" id="harmony-export-mscz-btn" onclick="harmonyExportScore('mscz')">Gerar MuseScore (.mscz)</button>
             </div>
@@ -5476,6 +5482,7 @@ function harmonyOpenMeasure(idx) {
     harmonyReviewIdx = idx;
     harmonyDraft = null;
     renderHarmonyReviewPanel();
+    harmonyRefreshAnnotatedSoon();
 }
 
 function renderHarmonyReviewMeasure() {
@@ -5621,6 +5628,7 @@ function harmonyDraftChange(tempo, value) {
         harmonyDraft.draft[tempo] = value;
     }
     renderHarmonyReviewMeasure();
+    harmonyRefreshAnnotatedSoon();
 }
 
 async function harmonyConfirmMeasure() {
@@ -5646,6 +5654,7 @@ async function harmonyConfirmMeasure() {
         harmonyReviewIdx = next ? next.idx : harmonyDraft.idx;
         harmonyDraft = null;
         renderHarmonyReviewPanel();
+        harmonyRefreshAnnotatedSoon();
     } catch (error) {
         if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
     }
@@ -5665,6 +5674,7 @@ async function harmonyClearMeasure() {
         harmonyHumana = data.humana;
         harmonyDraft = null;
         renderHarmonyReviewPanel();
+        harmonyRefreshAnnotatedSoon();
     } catch (error) {
         if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
     }
@@ -5693,6 +5703,7 @@ async function harmonyLlmCorrect() {
         harmonyDraft = null;
         renderHarmonyLlmPanel();
         renderHarmonyReviewPanel();
+        harmonyRefreshAnnotatedSoon();
     } catch (error) {
         const still = document.getElementById('harmony-review-error');
         if (still) still.textContent = 'Erro: ' + error.message;
@@ -5733,4 +5744,131 @@ async function harmonyExportScore(fmt) {
         if (still) still.textContent = 'Erro a gerar: ' + error.message;
         else alert('Erro a gerar: ' + error.message);
     }
+}
+
+// -- Annotated score view: the harmony layer engraved on the score -----------
+
+function harmonyToggleAnnotatedScore() {
+    if (harmonyAnnotatedState.open) {
+        harmonyAnnotatedState.open = false;
+        const panel = document.getElementById('harmony-annotated-panel');
+        if (panel) panel.style.display = 'none';
+        const btn = document.getElementById('harmony-annotated-btn');
+        if (btn) btn.textContent = 'Ver partitura anotada';
+        return;
+    }
+    harmonyAnnotatedState.open = true;
+    harmonyAnnotatedState.page = 1;
+    const btn = document.getElementById('harmony-annotated-btn');
+    if (btn) btn.textContent = 'Ocultar partitura anotada';
+    harmonyRenderAnnotatedScore(false);
+}
+
+function harmonyAnnotatedDraftPayload() {
+    if (!harmonyDraft) return [];
+    const cifras = Object.keys(harmonyDraft.draft).map(Number).sort((a, b) => a - b)
+        .map(tempo => ({ tempo, cifra: harmonyDraft.draft[tempo] }));
+    return [{ indice: harmonyDraft.idx, cifras }];
+}
+
+async function harmonyRenderAnnotatedScore(keepPage) {
+    const panel = document.getElementById('harmony-annotated-panel');
+    if (!panel || !harmonyAnnotatedState.open) return;
+    const state = harmonyAnnotatedState;
+    if (!keepPage) state.page = 1;
+    const measure = harmonyMeasureByIndex(harmonyReviewIdx);
+    const draftNote = harmonyDraft
+        ? `Inclui o rascunho do compasso ${measure ? measure.number : harmonyDraft.idx + 1} (ainda não confirmado).`
+        : 'Mostra a leitura final (confirmada > LLM > script).';
+    panel.innerHTML = `
+        <div class="harmony-panel-head">
+            <h3>Partitura anotada — camada harmónica</h3>
+            <div class="harmony-actions">
+                <label class="harmony-inline-field">Vista
+                    <select id="harmony-annotated-scope" onchange="harmonyAnnotatedScopeChange(this.value)">
+                        <option value="part" ${state.scope === 'part' ? 'selected' : ''}>Linha condutora (uma parte)</option>
+                        <option value="full" ${state.scope === 'full' ? 'selected' : ''}>Partitura completa (todas as partes)</option>
+                    </select>
+                </label>
+                <button class="btn-primary harmony-small-btn" onclick="harmonyRenderAnnotatedScore(true)">Atualizar</button>
+                <button class="btn-primary harmony-small-btn" onclick="harmonyToggleAnnotatedScore()">Fechar</button>
+            </div>
+        </div>
+        <p class="harmony-hint">Símbolos de harmonia por cima do pentagrama: ${escapeHtml(draftNote)}</p>
+        <div class="harmony-annotated-pager" id="harmony-annotated-pager"></div>
+        <div id="harmony-annotated-svg" class="harmony-annotated-svg"><p class="harmony-hint">A gravar a partitura…</p></div>
+    `;
+    panel.style.display = 'block';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try {
+        const response = await fetch('/api/harmony/annotated-score', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                media_id: currentMediaId,
+                scope: state.scope,
+                draft: harmonyAnnotatedDraftPayload()
+            })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        await window.verovioReady;
+        if (!window.vrvToolkit) throw new Error('Verovio não inicializado');
+        const full = state.scope === 'full';
+        window.vrvToolkit.setOptions({
+            scale: full ? 33 : 42,
+            pageWidth: full ? 1500 : 2000,
+            pageHeight: full ? 1050 : 3000,
+            breaks: 'auto',
+            adjustPageHeight: true,
+            noHeader: true,
+            noFooter: true
+        });
+        if (!window.vrvToolkit.loadData(data.musicxml)) throw new Error('Falhou o carregamento do MusicXML');
+        state.pages = Math.max(1, window.vrvToolkit.getPageCount());
+        state.page = Math.min(Math.max(1, state.page), state.pages);
+        harmonyRenderAnnotatedPage();
+    } catch (error) {
+        const container = document.getElementById('harmony-annotated-svg');
+        if (container) container.innerHTML = `<p class="harmony-error">Erro: ${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function harmonyRenderAnnotatedPage() {
+    const state = harmonyAnnotatedState;
+    const container = document.getElementById('harmony-annotated-svg');
+    const pager = document.getElementById('harmony-annotated-pager');
+    if (!container || !window.vrvToolkit) return;
+    try {
+        container.innerHTML = window.vrvToolkit.renderToSVG(state.page, {});
+    } catch (error) {
+        container.innerHTML = `<p class="harmony-error">Erro: ${escapeHtml(error.message)}</p>`;
+    }
+    if (pager) {
+        pager.innerHTML = state.pages > 1
+            ? `<button class="btn-primary harmony-small-btn" ${state.page <= 1 ? 'disabled' : ''} onclick="harmonyAnnotatedPage(-1)">◀ Página anterior</button>
+               <span class="harmony-fact">Página <strong>${state.page}</strong> / ${state.pages}</span>
+               <button class="btn-primary harmony-small-btn" ${state.page >= state.pages ? 'disabled' : ''} onclick="harmonyAnnotatedPage(1)">Página seguinte ▶</button>`
+            : '';
+    }
+}
+
+function harmonyAnnotatedPage(delta) {
+    const state = harmonyAnnotatedState;
+    state.page = Math.min(Math.max(1, state.page + delta), state.pages);
+    harmonyRenderAnnotatedPage();
+}
+
+function harmonyAnnotatedScopeChange(value) {
+    harmonyAnnotatedState.scope = value === 'full' ? 'full' : 'part';
+    harmonyRenderAnnotatedScore(false);
+}
+
+function harmonyRefreshAnnotatedSoon() {
+    if (!harmonyAnnotatedState.open) return;
+    if (harmonyAnnotatedState.refreshTimer) clearTimeout(harmonyAnnotatedState.refreshTimer);
+    harmonyAnnotatedState.refreshTimer = setTimeout(() => {
+        harmonyAnnotatedState.refreshTimer = null;
+        harmonyRenderAnnotatedScore(true);
+    }, 450);
 }
