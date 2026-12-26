@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import logging
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from ..analysis.score_export import (
     combine_reading,
     convert_musicxml_to_mscz,
     key_pc_and_mode,
+    parse_cifra,
 )
 from ..score import part_name
 from ..storage import UploadError
@@ -566,6 +568,113 @@ def harmony_final_reading() -> Any:
     except Exception as exc:
         logger.exception("harmony final reading failed")
         return error_response(str(exc), 500)
+
+
+@bp.route("/api/harmony/annotated-score", methods=["POST"])
+def harmony_annotated_score() -> Any:
+    """Return the score engraved with the harmony layer (final reading + optional draft)."""
+    try:
+        data = json_body()
+        media_id = media_id_from(data)
+        script_state = _require_script_state(media_id)
+        if script_state is None:
+            return error_response("Ainda não há proposta guardada para este ficheiro", 404)
+        scope = str(data.get("scope") or "full").lower()
+        if scope not in ("full", "part"):
+            return error_response("scope inválido (use 'full' ou 'part')", 400)
+
+        states = _analyses().load(media_id).get("states", {})
+        humana_data = (states.get("humana") or {}).get("data")
+        final = combine_reading(
+            script_state["data"],
+            (states.get("llm") or {}).get("data"),
+            (humana_data or {}).get("measures") if humana_data else None,
+        )
+        measures_by_idx = {m["indice"]: m for m in final.get("measures", [])}
+
+        draft = data.get("draft")
+        if isinstance(draft, list):
+            for entry in draft:
+                if not isinstance(entry, dict):
+                    return error_response("Rascunho inválido", 400)
+                try:
+                    idx = int(entry.get("indice"))
+                except (TypeError, ValueError):
+                    return error_response("Rascunho com índice inválido", 400)
+                target = measures_by_idx.get(idx)
+                if target is None:
+                    continue
+                cifras: list[dict[str, Any]] = []
+                for raw in entry.get("cifras") or []:
+                    if not isinstance(raw, dict):
+                        return error_response("Rascunho com cifra inválida", 400)
+                    try:
+                        tempo = int(raw.get("tempo"))
+                        parsed = parse_cifra(raw.get("cifra"))
+                    except (TypeError, ValueError, ExportError) as exc:
+                        return error_response(str(exc), 400)
+                    if tempo < 0 or tempo > 32:
+                        return error_response("Tempo inválido no rascunho", 400)
+                    if parsed["cifra"] == "N.C.":
+                        continue
+                    cifras.append({"tempo": tempo, "cifra": parsed["cifra"], "grau": "", "funcao": "", "comentario": ""})
+                cifras.sort(key=lambda c: c["tempo"])
+                target["cifras"] = cifras
+
+        preflight = (script_state.get("meta") or {}).get("preflight") or {}
+        part_index = data.get("part_index")
+        if part_index is None:
+            part_index = (preflight.get("leading_line") or {}).get("part_index", 0)
+        try:
+            part_index = int(part_index)
+        except (TypeError, ValueError):
+            return error_response("part_index inválido", 400)
+        score = score_for(media_id)
+        if part_index < 0 or part_index >= len(score.parts):
+            return error_response("part_index fora do intervalo", 400)
+
+        try:
+            xml_bytes = build_annotated_musicxml(_media().get_path(media_id), final, part_index)
+            if scope == "part":
+                xml_bytes = _filter_xml_to_part(xml_bytes, part_index)
+        except ExportError as exc:
+            return error_response(str(exc), 400)
+        return jsonify(
+            {
+                "musicxml": xml_bytes.decode("utf-8", errors="replace"),
+                "scope": scope,
+                "part_index": part_index,
+                "part_name": part_name(score, part_index),
+                "measures": len(final.get("measures", [])),
+            }
+        )
+    except UploadError as exc:
+        return error_response(exc.message, exc.status_code)
+    except Exception as exc:
+        logger.exception("harmony annotated-score failed")
+        return error_response(str(exc), 500)
+
+
+def _filter_xml_to_part(xml_bytes: bytes, part_index: int) -> bytes:
+    """Keep only the chosen part in an annotated MusicXML (for single-line engraving)."""
+    root = ET.fromstring(xml_bytes)
+    parts = root.findall("part")
+    if part_index < 0 or part_index >= len(parts):
+        raise ExportError("Índice de parte fora do intervalo")
+    target = parts[part_index]
+    keep_id = target.get("id")
+    for part in parts:
+        if part is not target:
+            root.remove(part)
+    part_list = root.find("part-list")
+    if part_list is not None:
+        for child in list(part_list):
+            if child.tag == "score-part":
+                if child.get("id") != keep_id:
+                    part_list.remove(child)
+            elif child.tag == "part-group":
+                part_list.remove(child)
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
 @bp.route("/api/harmony/export-score", methods=["POST"])

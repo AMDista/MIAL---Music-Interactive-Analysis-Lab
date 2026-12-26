@@ -89,6 +89,7 @@ The proposal reproduces the published `acordes_tempo.py` output exactly on the *
 *   **Human state (`humana`):** confirmations are stored per measure with `indice`, `numero`, `confirmado`, `cifras`; a confirmed measure overrides every other state. `Limpar confirmação` removes it.
 *   **LLM correction:** *Corrigir com o LLM* re-sends the factual report with the confirmed measures as mandatory instructions; the server re-applies the human choices after validation (a disobedient model cannot overwrite them) and records `correction`, `confirmed_measures` and `humana_hash` in the `llm` state metadata.
 *   **Final reading:** deterministic precedence per measure — `humana` > `llm` > `script`.
+*   **Annotated score view:** *Ver partitura anotada* engraves the score with the harmony symbols above the staff (Verovio, native `<harmony>`): either the leading line on a single page (whole piece, chords on every change) or the complete score paginated (all parts; p. 1/13 on the *Autos Pastoris*). It reflects the final reading plus the unsaved draft of the open measure, and refreshes when a measure is confirmed or a beat is changed. Exposed as `POST /api/harmony/annotated-score` (`scope`: `part` | `full`, optional `draft`).
 *   **Score export:** *Gerar MusicXML* injects `<harmony>` elements (root, alter, kind, bass, offset) before the event at each chord's beat into a copy of the source (on the leading line part, preserving the rest of the score and any harmony already present); *Gerar MuseScore (.mscz)* converts that MusicXML with the MuseScore CLI (`mscore -o`, offscreen via `QT_QPA_PLATFORM=offscreen` and the local X display when needed). The binary can be overridden with `MIAL_MUSESCORE_BIN`; without MuseScore the endpoint answers 400 and MusicXML remains available.
 *   **API:** `POST /api/harmony/revision`, `/api/harmony/final-reading`, `/api/harmony/llm-correction`, `/api/harmony/export-score` (`format`: `musicxml` | `mscz`, optional `part_index`).
 
@@ -200,6 +201,7 @@ All score endpoints take `media_id` (returned by `/upload`) instead of server fi
 | `POST` | `/api/harmony/revision` | Save/clear human confirmations (one measure or a list); derives grau/função; returns combined final reading |
 | `POST` | `/api/harmony/final-reading` | Combined reading (precedence `humana` > `llm` > `script`) |
 | `POST` | `/api/harmony/llm-correction` | Re-run the LLM reading with the confirmed measures as mandatory constraints |
+| `POST` | `/api/harmony/annotated-score` | Engraved MusicXML with the harmony layer (`scope`: `part` \| `full`; optional `draft` override for the open measure) |
 | `POST` | `/api/harmony/export-score` | Download the annotated score as `musicxml` (with `<harmony>`) or `mscz` (MuseScore CLI) |
 | `POST` | `/get_instrument_musicxml` | MusicXML for one instrument (optional measure range) |
 | `POST` | `/get_combined_musicxml` | Combined MusicXML for several instruments |

@@ -420,3 +420,40 @@ def test_export_score_mscz(client):
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
         score_name = next(name for name in archive.namelist() if name.endswith(".mscx"))
         assert "Harmony" in archive.read(score_name).decode("utf-8", errors="replace")
+
+
+def test_annotated_score_endpoint(client):
+    import xml.etree.ElementTree as ET
+
+    assert client.post("/api/harmony/annotated-score", json={"media_id": "0" * 32}).status_code == 404
+    media_id = _proposed(client)
+
+    full = client.post("/api/harmony/annotated-score", json={"media_id": media_id})
+    assert full.status_code == 200
+    data = full.get_json()
+    assert data["scope"] == "full" and data["part_name"] == "Flauta"
+    assert "<harmony>" in data["musicxml"]
+    root = ET.fromstring(data["musicxml"])
+    assert len(root.findall("part")) == 3
+
+    part = client.post("/api/harmony/annotated-score", json={"media_id": media_id, "scope": "part"})
+    root = ET.fromstring(part.get_json()["musicxml"])
+    assert len(root.findall("part")) == 1
+    assert len(root.findall("part-list/score-part")) == 1
+    assert root.findall("part")[0].findall("measure")[0].find("harmony") is not None
+
+    draft = client.post(
+        "/api/harmony/annotated-score",
+        json={"media_id": media_id, "scope": "part", "draft": [{"indice": 0, "cifras": [{"tempo": 0, "cifra": "Bb/D"}]}]},
+    )
+    assert draft.status_code == 200
+    root = ET.fromstring(draft.get_json()["musicxml"])
+    harmony = root.findall("part")[0].findall("measure")[0].find("harmony")
+    assert harmony.findtext("root/root-step") == "B" and harmony.findtext("bass/bass-step") == "D"
+
+    bad = client.post(
+        "/api/harmony/annotated-score",
+        json={"media_id": media_id, "scope": "part", "draft": [{"indice": 0, "cifras": [{"tempo": 0, "cifra": "Cadd9"}]}]},
+    )
+    assert bad.status_code == 400
+    assert client.post("/api/harmony/annotated-score", json={"media_id": media_id, "scope": "x"}).status_code == 400
