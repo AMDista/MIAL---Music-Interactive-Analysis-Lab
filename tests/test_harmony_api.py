@@ -280,3 +280,180 @@ def test_llm_reading_requires_proposal_and_valid_agent(client):
     media_id = _proposed(client)
     assert client.post("/api/harmony/llm-reading", json={"media_id": media_id, "agent_type": "x"}).status_code == 400
     assert client.post("/api/harmony/llm-reading", json={"media_id": media_id, "agent_type": "local"}).status_code == 400
+
+
+# -- Phase 3: human revision, LLM correction and score export ---------------
+
+
+def test_human_revision_and_final_reading(client):
+    media_id = _proposed(client)
+    assert client.post("/api/harmony/revision", json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "Am"}], "confirmado": True}).status_code == 200
+    response = client.post(
+        "/api/harmony/revision",
+        json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "Am"}], "confirmado": True},
+    )
+    assert response.status_code == 200
+    data = response.get_json()
+    cifra = data["humana"]["measures"][0]["cifras"][0]
+    assert cifra["cifra"] == "Am"
+    assert cifra["grau"] == "vi" and cifra["funcao"] == "T"
+    assert data["humana"]["measures"][0]["confirmado"] is True
+    assert data["final"]["measures"][0]["origem"] == "humana"
+    assert data["final"]["measures"][1]["origem"] == "script"
+
+    second = client.post(
+        "/api/harmony/revision",
+        json={"media_id": media_id, "indice": 1, "cifras": [{"tempo": 0, "cifra": "G7/B"}], "confirmado": True},
+    )
+    assert second.status_code == 200
+    cifra = second.get_json()["humana"]["measures"][1]["cifras"][0]
+    assert cifra["cifra"] == "G7/B" and cifra["grau"] == "V6/5" and cifra["funcao"] == "D"
+
+    cleared = client.post("/api/harmony/revision", json={"media_id": media_id, "indice": 1, "confirmado": False})
+    assert cleared.status_code == 200
+    assert [m["indice"] for m in cleared.get_json()["humana"]["measures"]] == [0]
+    assert cleared.get_json()["final"]["measures"][1]["origem"] == "script"
+
+    final = client.post("/api/harmony/final-reading", json={"media_id": media_id}).get_json()
+    assert final["final"]["measures"][0]["origem"] == "humana"
+
+    state = client.post("/api/harmony/state", json={"media_id": media_id}).get_json()["harmony"]
+    assert set(state["states"]) == {"naive", "script", "humana"}
+
+
+def test_human_revision_validation(client):
+    media_id = _proposed(client)
+    bad_cifra = client.post("/api/harmony/revision", json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "Cadd9"}], "confirmado": True})
+    assert bad_cifra.status_code == 400 and "vocabulário" in bad_cifra.get_json()["error"]
+    bad_tempo = client.post("/api/harmony/revision", json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 9, "cifra": "C"}], "confirmado": True})
+    assert bad_tempo.status_code == 400
+    bad_idx = client.post("/api/harmony/revision", json={"media_id": media_id, "indice": 99, "cifras": [], "confirmado": True})
+    assert bad_idx.status_code == 400
+    dup = client.post(
+        "/api/harmony/revision",
+        json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "C"}, {"tempo": 0, "cifra": "F"}], "confirmado": True},
+    )
+    assert dup.status_code == 400
+    assert client.post("/api/harmony/revision", json={"media_id": "0" * 32, "indice": 0, "cifras": []}).status_code == 404
+    assert client.post("/api/harmony/revision", json={"media_id": media_id}).status_code == 400
+
+
+def test_llm_correction_enforces_human_measures(client, monkeypatch):
+    media_id = _proposed(client)
+    _configure_remote(client)
+    no_human = client.post("/api/harmony/llm-correction", json={"media_id": media_id, "agent_type": "remote"})
+    assert no_human.status_code == 400 and "Confirme" in no_human.get_json()["error"]
+
+    client.post(
+        "/api/harmony/revision",
+        json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "F"}], "confirmado": True},
+    )
+    captured = []
+
+    def fake_chat_completion(config, agent_type, messages, **kwargs):
+        captured.append(messages[1]["content"])
+        # the model disobeys on measure 0 (says C); server must keep the human F
+        return _fake_reading_json(messages[1]["content"], cifras=lambda index: [
+            {"tempo": 0, "cifra": "C" if index == 0 else "G7", "grau": "I" if index == 0 else "V7",
+             "funcao": "T" if index == 0 else "D", "comentario": "", "alternativa": None, "confianca": 0.9}
+        ])
+
+    monkeypatch.setattr("mial.routes.harmony.chat_completion", fake_chat_completion)
+    response = client.post("/api/harmony/llm-correction", json={"media_id": media_id, "agent_type": "remote"})
+    assert response.status_code == 200, response.get_json()
+    data = response.get_json()
+    assert data["reading"]["compassos"][0]["cifras"][0]["cifra"] == "F"
+    assert data["reading"]["compassos"][0]["cifras"][0]["grau"] == "IV"
+    assert data["reading"]["compassos"][0]["cifras"][0]["funcao"] == "S"
+    assert data["reading"]["compassos"][1]["cifras"][0]["cifra"] == "G7"
+    meta = data["meta"]
+    assert meta["correction"] is True
+    assert meta["confirmed_measures"] == 1
+    assert len(meta["humana_hash"]) == 64
+    assert "Leituras confirmadas pelo investigador" in captured[0]
+    assert "t1 F → grau IV, função S" in captured[0]
+    state = client.post("/api/harmony/state", json={"media_id": media_id}).get_json()["harmony"]
+    assert "humana" in state["states"] and "llm" in state["states"]
+
+
+def test_export_score_musicxml(client):
+    assert client.post("/api/harmony/export-score", json={"media_id": "0" * 32, "format": "musicxml"}).status_code == 404
+    media_id = _proposed(client)
+    response = client.post("/api/harmony/export-score", json={"media_id": media_id, "format": "musicxml"})
+    assert response.status_code == 200
+    assert "application/xml" in response.headers["Content-Type"]
+    assert "harmonia.musicxml" in response.headers["Content-Disposition"]
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(response.data)
+    measures = root.findall("part")[0].findall("measure")
+    first = measures[0].find("harmony")
+    second = measures[1].find("harmony")
+    assert first is not None and second is not None
+    assert first.findtext("root/root-step") == "C" and first.findtext("kind") == "major"
+    assert second.findtext("root/root-step") == "G" and second.findtext("kind") == "dominant"
+
+    client.post(
+        "/api/harmony/revision",
+        json={"media_id": media_id, "indice": 0, "cifras": [{"tempo": 0, "cifra": "Am"}], "confirmado": True},
+    )
+    response = client.post("/api/harmony/export-score", json={"media_id": media_id, "format": "musicxml"})
+    root = ET.fromstring(response.data)
+    first = root.findall("part")[0].findall("measure")[0].find("harmony")
+    assert first.findtext("root/root-step") == "A" and first.findtext("kind") == "minor"
+
+    assert client.post("/api/harmony/export-score", json={"media_id": media_id, "format": "pdf"}).status_code == 400
+    assert client.post("/api/harmony/export-score", json={"media_id": media_id, "format": "musicxml", "part_index": 99}).status_code == 400
+
+
+def test_export_score_mscz(client):
+    media_id = _proposed(client)
+    response = client.post("/api/harmony/export-score", json={"media_id": media_id, "format": "mscz"})
+    if response.status_code == 400 and "MuseScore" in response.get_json().get("error", ""):
+        pytest.skip("MuseScore CLI not available in this environment")
+    assert response.status_code == 200, response.get_json()
+    import io
+    import zipfile
+
+    assert "harmonia.mscz" in response.headers["Content-Disposition"]
+    assert zipfile.is_zipfile(io.BytesIO(response.data))
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        score_name = next(name for name in archive.namelist() if name.endswith(".mscx"))
+        assert "Harmony" in archive.read(score_name).decode("utf-8", errors="replace")
+
+
+def test_annotated_score_endpoint(client):
+    import xml.etree.ElementTree as ET
+
+    assert client.post("/api/harmony/annotated-score", json={"media_id": "0" * 32}).status_code == 404
+    media_id = _proposed(client)
+
+    full = client.post("/api/harmony/annotated-score", json={"media_id": media_id})
+    assert full.status_code == 200
+    data = full.get_json()
+    assert data["scope"] == "full" and data["part_name"] == "Flauta"
+    assert "<harmony>" in data["musicxml"]
+    root = ET.fromstring(data["musicxml"])
+    assert len(root.findall("part")) == 3
+
+    part = client.post("/api/harmony/annotated-score", json={"media_id": media_id, "scope": "part"})
+    root = ET.fromstring(part.get_json()["musicxml"])
+    assert len(root.findall("part")) == 1
+    assert len(root.findall("part-list/score-part")) == 1
+    assert root.findall("part")[0].findall("measure")[0].find("harmony") is not None
+
+    draft = client.post(
+        "/api/harmony/annotated-score",
+        json={"media_id": media_id, "scope": "part", "draft": [{"indice": 0, "cifras": [{"tempo": 0, "cifra": "Bb/D"}]}]},
+    )
+    assert draft.status_code == 200
+    root = ET.fromstring(draft.get_json()["musicxml"])
+    harmony = root.findall("part")[0].findall("measure")[0].find("harmony")
+    assert harmony.findtext("root/root-step") == "B" and harmony.findtext("bass/bass-step") == "D"
+
+    bad = client.post(
+        "/api/harmony/annotated-score",
+        json={"media_id": media_id, "scope": "part", "draft": [{"indice": 0, "cifras": [{"tempo": 0, "cifra": "Cadd9"}]}]},
+    )
+    assert bad.status_code == 400
+    assert client.post("/api/harmony/annotated-score", json={"media_id": media_id, "scope": "x"}).status_code == 400

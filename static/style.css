@@ -2432,3 +2432,77 @@ textarea {
     border: 1px solid var(--border-color); border-radius: 8px;
     font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap;
 }
+
+/* Harmony tab — Phase 3: human review over the score */
+.harmony-measure-strip {
+    display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 14px;
+}
+.harmony-measure-btn {
+    min-width: 34px; padding: 4px 7px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--border-color); background: var(--bg-tertiary);
+    color: var(--secondary-text); font-size: 0.78rem; font-weight: 600;
+}
+.harmony-measure-btn:hover { border-color: var(--accent-blue); color: var(--light-text); }
+.harmony-measure-btn.is-confirmed {
+    background: rgba(76, 175, 80, 0.18); color: var(--success-green);
+    border-color: rgba(76, 175, 80, 0.45);
+}
+.harmony-measure-btn.is-current {
+    outline: 2px solid var(--accent-blue); color: var(--light-text); background: rgba(77, 158, 255, 0.14);
+}
+.harmony-review-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 8px;
+}
+.harmony-review-head .harmony-actions { margin-top: 0; margin-left: auto; }
+.harmony-review-wrap {
+    position: relative; padding-top: 40px; margin: 6px 0 10px;
+    border: 1px solid var(--border-color); border-radius: 8px;
+    background: #ffffff; overflow-x: auto;
+}
+.harmony-review-overlay {
+    position: absolute; top: 0; left: 0; right: 0; height: 36px; pointer-events: none;
+}
+.harmony-overlay-chip {
+    position: absolute; top: 6px; transform: translateX(-50%);
+    padding: 2px 9px; border-radius: 6px;
+    background: rgba(77, 158, 255, 0.16); color: #1d4f91;
+    border: 1px solid rgba(77, 158, 255, 0.5);
+    font-size: 0.86rem; font-weight: 700; white-space: nowrap;
+}
+.harmony-overlay-chip.is-confirmed {
+    background: rgba(76, 175, 80, 0.18); color: #2e7d32;
+    border-color: rgba(76, 175, 80, 0.55);
+}
+.harmony-review-svg { padding: 0 8px 6px; min-height: 120px; }
+.harmony-review-svg svg { display: block; margin: 0 auto; }
+.harmony-beat-controls {
+    display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0;
+}
+.harmony-beat-control {
+    display: flex; flex-direction: column; gap: 3px;
+    font-size: 0.74rem; color: var(--secondary-text);
+}
+.harmony-beat-control select {
+    background: var(--bg-tertiary); color: var(--light-text);
+    border: 1px solid var(--border-color); border-radius: 6px;
+    padding: 5px 7px; font-size: 0.82rem; min-width: 150px;
+}
+
+/* Harmony tab — annotated score view */
+.harmony-inline-field {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 0.8rem; color: var(--secondary-text);
+}
+.harmony-inline-field select {
+    background: var(--bg-tertiary); color: var(--light-text);
+    border: 1px solid var(--border-color); border-radius: 6px;
+    padding: 4px 7px; font-size: 0.8rem;
+}
+.harmony-annotated-pager {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 8px;
+}
+.harmony-annotated-svg {
+    background: #ffffff; border-radius: 8px; padding: 8px;
+    max-height: 78vh; overflow: auto;
+}
+.harmony-annotated-svg svg { display: block; margin: 0 auto; }

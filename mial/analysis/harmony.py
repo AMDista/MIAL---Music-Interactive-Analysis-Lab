@@ -64,6 +64,7 @@ SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11]
 MINOR_SCALE = [0, 2, 3, 5, 7, 8, 10]
+SIXTH_INTERVALS = {"6": (0, 4, 7, 9), "m6": (0, 3, 7, 9)}
 NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII"]
 FUNCTIONS = ["T", "S", "T", "S", "D", "T", "D"]  # I ii iii IV V vi vii
 CHROMATIC_DEGREES = {
@@ -187,7 +188,7 @@ def roman_and_function(root: int, kind: str, bass_pc: int | None, tonic_pc: int,
         accidental, degree_number = lookup.get(offset, ("", 1))
         degree_index = degree_number - 1
 
-    major_like = kind in ("", "7", "aug")
+    major_like = kind in ("", "7", "aug", "6")
     numeral = NUMERALS[degree_index] if major_like else NUMERALS[degree_index].lower()
     suffix = {
         "": "",
@@ -198,9 +199,11 @@ def roman_and_function(root: int, kind: str, bass_pc: int | None, tonic_pc: int,
         "dim7": "°7",
         "m7b5": "ø7",
         "aug": "+",
+        "6": "6",
+        "m6": "6",
     }.get(kind, "")
 
-    intervals = TEMPLATES[kind][0]
+    intervals = SIXTH_INTERVALS.get(kind) or TEMPLATES[kind][0]
     inversion: int | None = None
     figure = ""
     slash = ""
