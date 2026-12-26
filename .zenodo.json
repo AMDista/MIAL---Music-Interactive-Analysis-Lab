@@ -1,0 +1,29 @@
+{
+  "title": "MIAL - Music Interactive Analysis Lab",
+  "description": "<p>MIAL is a local web application for computational analysis of musical scores in MusicXML: music21-based melodic, harmonic and symmetry analysis (tonal and serial), Verovio engraving, instrument comparison, and an optional BYOK AI panel.</p><p>Version 0.8.1 adds the harmony reading workflow of the thesis <code>music21+LLM</code> method: pre-reading gates, weighted per-beat chord proposal (<em>music21 sob script</em>) alongside the naive <em>chordify</em> reading, a hashed factual report, validated LLM reading, human review over the engraved score with the harmony layer, and score export with <code>&lt;harmony&gt;</code> symbols as MusicXML or MuseScore <code>.mscz</code>.</p>",
+  "creators": [
+    {
+      "name": "Alves, Miguel",
+      "affiliation": "Faculdade de Letras da Universidade de Coimbra"
+    }
+  ],
+  "license": "CC-BY-4.0",
+  "upload_type": "software",
+  "language": "por",
+  "keywords": [
+    "musicology",
+    "music analysis",
+    "MusicXML",
+    "music21",
+    "computational musicology",
+    "harmonic analysis",
+    "digital humanities"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/AMDista/MIAL---Music-Interactive-Analysis-Lab",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}
