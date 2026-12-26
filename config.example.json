@@ -1,0 +1,11 @@
+{
+    "remoteApiUrl": "https://api.openai.com/v1",
+    "remoteApiKey": "",
+    "remoteModel": "gpt-4o-mini",
+    "localApiUrl": "http://localhost:11434/v1",
+    "localApiKey": "",
+    "localModel": "gpt-oss:20b",
+    "contextPhrases": "You are a specialist in music theory and harmonic analysis.\nAnalyze the provided score focusing on tonal functions and chord progressions.\nIdentify important cadences and modulations.\nProvide insights on melodic and rhythmic structure.",
+    "theme": "dark",
+    "agent": "local"
+}
