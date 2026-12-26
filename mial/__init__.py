@@ -8,11 +8,12 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
+from .analyses import AnalysisStore
 from .config import ConfigStore, DEFAULTS_PATH, PROJECT_ROOT, resolve_instance_dir
 from .score import ScoreCache
 from .storage import MediaStore, UploadError
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 
@@ -48,20 +49,26 @@ def create_app(instance_dir: Path | str | None = None, *, testing: bool = False)
     )
     try:
         store.cleanup_expired()
+        analyses = AnalysisStore(instance / "analyses")
+        analyses.cleanup_orphans(store.list_ids())
     except OSError as exc:  # pragma: no cover - defensive
         logger.warning("Upload cleanup failed: %s", exc)
+        analyses = AnalysisStore(instance / "analyses")
 
     app.extensions["mial_config"] = config
     app.extensions["mial_media"] = store
     app.extensions["mial_scores"] = scores
+    app.extensions["mial_analyses"] = analyses
 
     from .routes.analysis import bp as analysis_bp
+    from .routes.harmony import bp as harmony_bp
     from .routes.media import bp as media_bp
     from .routes.settings import bp as settings_bp
 
     app.register_blueprint(settings_bp)
     app.register_blueprint(media_bp)
     app.register_blueprint(analysis_bp)
+    app.register_blueprint(harmony_bp)
 
     @app.errorhandler(UploadError)
     def _handle_upload_error(error: UploadError):
