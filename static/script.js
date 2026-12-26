@@ -1,4 +1,4 @@
-let currentFilePath = null;
+let currentMediaId = null;
 let analysisData = null;
 let currentSymmetryPartIndex = 0;
 
@@ -49,6 +49,48 @@ const defaultContextPhrases = [
 
 // Global Config
 let appConfig = {};
+
+// Safe Markdown rendering (marked + DOMPurify, both vendored locally)
+function renderMarkdown(text) {
+    const source = String(text ?? '');
+    if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
+        return DOMPurify.sanitize(marked.parse(source));
+    }
+    return source
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/\n/g, '<br>');
+}
+
+// HTML escaping for any value interpolated into innerHTML templates
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Chat requests are proxied by the backend so API keys never reach the browser.
+async function aiChat(messages, source, options = {}) {
+    const response = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            agent_type: source === 'remote' ? 'remote' : 'local',
+            messages: messages,
+            temperature: options.temperature,
+            max_tokens: options.max_tokens
+        })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        throw new Error(data.error || `API Error: ${response.status}`);
+    }
+    return data.content || '';
+}
 
 // Fetch settings on load
 async function fetchSettings() {
@@ -158,10 +200,14 @@ function loadSettings() {
     const generalPanelPrompt = aiPrompts.general_ai_panel || '';
 
     document.getElementById('remote-api-url').value = remoteUrl;
-    document.getElementById('remote-api-key').value = remoteKey;
+    const remoteKeyInput = document.getElementById('remote-api-key');
+    remoteKeyInput.value = '';
+    remoteKeyInput.placeholder = appConfig.remoteApiKeySet ? 'Definida — deixe vazio para manter' : 'sk-...';
     document.getElementById('remote-model').value = remoteModel;
     document.getElementById('local-api-url').value = localUrl;
-    document.getElementById('local-api-key').value = localKey;
+    const localKeyInput = document.getElementById('local-api-key');
+    localKeyInput.value = '';
+    localKeyInput.placeholder = appConfig.localApiKeySet ? 'Definida — deixe vazio para manter' : 'not-needed';
     document.getElementById('local-model').value = localModel;
     document.getElementById('context-phrases').value = contextPhrases;
     
@@ -224,7 +270,8 @@ async function saveSettings() {
         });
 
         if (response.ok) {
-            appConfig = newSettings;
+            const payload = await response.json().catch(() => ({}));
+            appConfig = payload.settings || newSettings;
             applyTheme(theme);
             closeSettings();
             alert('Settings saved successfully!');
@@ -258,7 +305,7 @@ async function handleFileUpload(event) {
         }
 
         const data = await response.json();
-        currentFilePath = data.file_path;
+        currentMediaId = data.media_id;
 
         displayScoreInfo(data);
         displayInstruments(data.instrument_names);
@@ -275,7 +322,7 @@ async function handleFileUpload(event) {
         }
 
         // Detect tonality automatically
-        detectTonality(currentFilePath);
+        detectTonality(currentMediaId);
 
     } catch (error) {
         alert('Error processing file: ' + error.message);
@@ -329,7 +376,7 @@ async function generateReport() {
     const analyzeRhythm = document.getElementById('analyze-rhythm').checked;
 
     const requestData = {
-        file_path: currentFilePath,
+        media_id: currentMediaId,
         harmonic_parts: selectedInstruments,
         analyze_intervals: analyzeIntervals,
         analyze_direction: analyzeDirection,
@@ -353,7 +400,7 @@ async function generateReport() {
         }
 
         analysisData = await response.json();
-        analysisData.file_path = currentFilePath;
+        analysisData.media_id = currentMediaId;
         console.log('Analysis data received:', analysisData);
 
         showLoading(false);
@@ -443,7 +490,7 @@ function viewReport() {
         fetch('/api/piano_roll', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file_path: analysisData.file_path })
+            body: JSON.stringify({ media_id: analysisData.media_id })
         })
             .then(response => response.json())
             .then(pianoData => {
@@ -1185,37 +1232,14 @@ async function performAIAnalysis(source, model, prompt, contentText, sectionTitl
     console.log('Sending Prompt to AI:', fullPrompt);
 
     try {
-        const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${apiKey}`
-            },
-            body: JSON.stringify({
-                model: model,
-                messages: [
-                    { role: "user", content: fullPrompt }
-                ],
-                temperature: 0.7,
-                max_tokens: 2000
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error(`API Error: ${response.status} ${response.statusText}`);
-        }
-
-        const result = await response.json();
-        console.log('AI Response:', result);
-
-        const content = result.choices[0]?.message?.content || "No response from AI.";
+        const content = await aiChat(
+            [{ role: "user", content: fullPrompt }],
+            source,
+            { temperature: 0.7, max_tokens: 2000 }
+        );
 
         // Parse Markdown if marked is available, otherwise use plain text
-        if (typeof marked !== 'undefined') {
-            resultContent.innerHTML = marked.parse(content);
-        } else {
-            resultContent.textContent = content;
-        }
+        resultContent.innerHTML = renderMarkdown(content);
 
         resultBox.classList.add('active');
 
@@ -1330,51 +1354,23 @@ Please provide a **complete and detailed** musical analysis of this Piano Roll, 
                 .replace('{rhythmicPatterns}', stats.rhythmicPatterns.join(', '))
                 .replace('{firstNotes}', stats.firstNotes);
 
-            // Determine API settings based on source
-            const useRemote = source === 'remote';
-            const apiUrl = useRemote
-                ? 'https://api.openai.com/v1/chat/completions'
-                : appConfig.localApiUrl;
-            const apiKey = useRemote ? appConfig.remoteApiKey : (appConfig.localApiKey || '');
-
-            console.log(`Piano Roll AI Analysis - Source: ${source}, Model: ${model}, URL: ${apiUrl}`);
-
-            // Make API request
-            const response = await fetch(apiUrl, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${apiKey}`
-                },
-                body: JSON.stringify({
-                    model: model,
-                    messages: [
-                        {
-                            role: 'system',
-                            content: 'You are a music analysis expert with deep knowledge of theory, harmony, and interpretation. Analyze Piano Roll data and provide detailed and pedagogically useful musical insights.'
-                        },
-                        {
-                            role: 'user',
-                            content: prompt
-                        }
-                    ],
-                    max_tokens: 2000,
-                    temperature: 0.7
-                })
-            });
-
-            if (!response.ok) {
-                const errorData = await response.json().catch(() => ({}));
-                throw new Error(`API Error ${response.status}: ${errorData.error?.message || response.statusText}`);
-            }
-
-            const data = await response.json();
-            const aiResponse = data.choices[0].message.content;
+            // AI requests go through the backend so API keys stay on the server
+            const aiResponse = await aiChat(
+                [
+                    {
+                        role: 'system',
+                        content: 'You are a music analysis expert with deep knowledge of theory, harmony, and interpretation. Analyze Piano Roll data and provide detailed and pedagogically useful musical insights.'
+                    },
+                    { role: 'user', content: prompt }
+                ],
+                source,
+                { max_tokens: 2000, temperature: 0.7 }
+            );
 
             console.log('Piano Roll AI Response received:', aiResponse.substring(0, 100) + '...');
 
             // Display result with markdown rendering
-            resultContent.innerHTML = marked.parse(aiResponse);
+            resultContent.innerHTML = renderMarkdown(aiResponse);
             resultBox.style.display = 'block';
 
         } catch (error) {
@@ -1458,7 +1454,7 @@ function displayAiAnalysisResult(markdownContent) {
     const contentDiv = document.getElementById('ai-analysis-content');
 
     // Convert markdown to HTML using the `marked` library
-    contentDiv.innerHTML = marked.parse(markdownContent);
+    contentDiv.innerHTML = renderMarkdown(markdownContent);
 
     modal.style.display = 'block';
 
@@ -1608,7 +1604,7 @@ function displayAiAnalysisResultInBox(markdownContent, pianoRollSlot, instrument
         overflow-y: auto;
         display: block;
     `;
-    content.innerHTML = marked.parse(markdownContent);
+    content.innerHTML = renderMarkdown(markdownContent);
 
     // Toggle functionality
     let isOpen = true;
@@ -1872,7 +1868,7 @@ function renderComparisonPianoRoll() {
             'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-            file_path: currentFilePath,
+            media_id: currentMediaId,
             instrument_indices: instrumentIndices,
             measure_duration_beats: 4 // Default, will be updated
         })
@@ -3104,7 +3100,7 @@ async function renderComparisonStaffWithVerovio() {
     }
 
     // Check if we have a file path
-    if (!comparisonState.currentData || !comparisonState.currentData.file_path) {
+    if (!comparisonState.currentData || !comparisonState.currentData.media_id) {
         outputDiv.innerHTML = `<div style="text-align: center; color: #999; padding: 40px;">
             <p>⚠️ No score loaded</p>
             <p style="font-size: 0.9rem; margin-top: 10px;">Please upload a score first.</p>
@@ -3144,7 +3140,7 @@ async function renderComparisonStaffWithVerovio() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                file_path: comparisonState.currentData.file_path,
+                media_id: comparisonState.currentData.media_id,
                 instrument_indices: instrumentIndices,
                 start_measure: startMeasure,
                 end_measure: endMeasure
@@ -3404,7 +3400,7 @@ async function renderStaffNotationVerovio(containerId, instrumentData, measureDu
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                file_path: currentFilePath,
+                media_id: currentMediaId,
                 instrument_index: instrumentData.index,
                 start_measure: startMeasure,
                 end_measure: endMeasure
@@ -3531,7 +3527,7 @@ window.vexFlowReady = vexFlowReady;
    ======================================== */
 
 async function selectAdvancedAnalysis(analysisType) {
-    if (!currentFilePath) {
+    if (!currentMediaId) {
         alert('Please upload a file first');
         return;
     }
@@ -3549,7 +3545,7 @@ async function selectAdvancedAnalysis(analysisType) {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                file_path: currentFilePath,
+                media_id: currentMediaId,
                 analysis_type: analysisType
             })
         });
@@ -3889,7 +3885,28 @@ function renderSymmetryAdvanced(data) {
 
     const sym = data.symmetry || {};
     let html = `<div class="analysis-result">
-        <p style="margin-bottom: 20px; color: #4d9eff;"><strong>${data.summary}</strong></p>`;
+        <p style="margin-bottom: 20px; color: #4d9eff;"><strong>${escapeHtml(data.summary)}</strong></p>`;
+
+    if (sym.motif) {
+        const motifNames = (sym.motif.note_names || []).join(' ');
+        const transforms = sym.motif.transforms || {};
+        const transformText = ['R', 'I', 'RI'].map(f => {
+            const t = transforms[f];
+            return t ? `<code>${f}: ${escapeHtml((t.note_names || []).join(' '))}</code>` : '';
+        }).filter(Boolean).join(' ');
+        html += `<div style="margin-bottom: 15px; padding: 10px; background: var(--bg-secondary); border-radius: 4px; font-size: 0.9em;">
+            <div><strong>Motivo (${sym.motif.length} notas, compasso ${escapeHtml(sym.motif.start_measure)}):</strong> <code>${escapeHtml(motifNames)}</code></div>
+            <div style="margin-top: 5px;">${transformText}</div>
+        </div>`;
+    }
+
+    if (sym.row) {
+        const rowNames = (sym.row.note_names || []).join(' ');
+        const validity = sym.row.valid ? '' : ' (as primeiras 12 notas não formam uma série de 12 sons distintos)';
+        html += `<div style="margin-bottom: 15px; padding: 10px; background: var(--bg-secondary); border-radius: 4px; font-size: 0.9em;">
+            <div><strong>Série (12 notas):</strong> <code>${escapeHtml(rowNames)}</code>${validity}</div>
+        </div>`;
+    }
 
     // Show analysis method and tonality info if available
     if (sym.method || sym.tonality) {
@@ -3959,94 +3976,103 @@ function renderSymmetryAdvanced(data) {
     html += `
         </table>
         <p style="margin-top: 15px; font-size: 0.9rem; color: #999;">
-            Higher percentages indicate stronger symmetrical patterns in the pitch sequence.
+            ${escapeHtml(sym.interpretation || 'Higher percentages indicate stronger symmetrical patterns in the pitch sequence.')}
         </p>
 
         <!-- Staff Rendering Viewer -->
         <div id="staff-rendering-viewer-container"></div>
     </div>`;
 
-    // Determine which symmetry type has measures to display and instantiate viewer
+    // Symmetry type selector + staff viewer
     setTimeout(() => {
-        let targetAnalysisType = null;
-        let targetMeasures = [];
-
-        // Priority: Retrograde > Inversion > RI
-        if (sym.retrograde_measures && sym.retrograde_measures.length > 0) {
-            targetAnalysisType = 'Retrograde';
-            targetMeasures = sym.retrograde_measures;
-        } else if (sym.inversion_measures && sym.inversion_measures.length > 0) {
-            targetAnalysisType = 'Inversion';
-            targetMeasures = sym.inversion_measures;
-        } else if (sym.ri_measures && sym.ri_measures.length > 0) {
-            targetAnalysisType = 'Retrograde-Inversion';
-            targetMeasures = sym.ri_measures;
+        const types = [
+            { key: 'retrograde', label: 'Retrograde (R)', measures: sym.retrograde_measures || [] },
+            { key: 'inversion', label: 'Inversion (I)', measures: sym.inversion_measures || [] },
+            { key: 'retrograde_inversion', label: 'Retrograde-Inversion (RI)', measures: sym.ri_measures || [] }
+        ];
+        if (sym.method === 'serial') {
+            types.push({ key: 'prime', label: 'Prime (P)', measures: sym.prime_measures || [] });
         }
+        const available = types.filter(t => t.measures.length > 0);
+        if (available.length === 0) return;
 
-        // Only instantiate viewer if we have measures to display
-        if (targetAnalysisType && targetMeasures.length > 0) {
-            const viewerContainer = document.getElementById('staff-rendering-viewer-container');
-            if (viewerContainer) {
-                // Create viewer HTML structure
-                viewerContainer.innerHTML = `
-                    <div class="staff-rendering-viewer" style="margin-top: 30px;">
-                        <div class="staff-viewer-header">
-                            <h3>🎼 Visualização de Pautas - <span>${targetAnalysisType}</span></h3>
+        const viewerContainer = document.getElementById('staff-rendering-viewer-container');
+        if (!viewerContainer) return;
 
-                            <div class="staff-controls-bar">
-                                <div class="control-group">
-                                    <label>Zoom:</label>
-                                    <input type="range" id="staff-zoom-slider" min="20" max="200" value="100" step="10" class="slider">
-                                    <span id="staff-zoom-value">100%</span>
-                                </div>
+        const options = available.map(t =>
+            `<option value="${t.key}">${t.label} — compassos ${t.measures.join(', ')}</option>`
+        ).join('');
+        const placeholder = (measures) => `<div style="height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--secondary-text);">
+            <p style="font-size: 16px; margin: 0;">Clique em "Renderizar Pautas" para visualizar os compassos</p>
+            <p style="font-size: 14px; margin-top: 10px;">Compassos: ${measures.join(', ')}</p>
+        </div>`;
 
-                                <div class="control-group">
-                                    <button class="nav-btn" id="staff-scroll-left">← Scroll</button>
-                                    <button class="nav-btn" id="staff-scroll-right">Scroll →</button>
-                                    <button class="nav-btn" id="staff-fit-width">⬚ Fit Width</button>
-                                </div>
+        viewerContainer.innerHTML = `
+            <div class="staff-rendering-viewer" style="margin-top: 30px;">
+                <div class="staff-viewer-header">
+                    <h3>🎼 Visualização de Pautas - <span id="staff-viewer-type">${available[0].label}</span></h3>
 
-                                <div class="control-group info-badge">
-                                    <span class="badge" id="staff-continuity-badge">
-                                        ✅ Compassos contínuos
-                                    </span>
-                                </div>
-
-                                <button class="btn-primary" id="staff-render-btn">
-                                    🎨 Renderizar Pautas
-                                </button>
-                            </div>
+                    <div class="staff-controls-bar">
+                        <div class="control-group">
+                            <label for="symmetry-type-select">Tipo:</label>
+                            <select id="symmetry-type-select">${options}</select>
                         </div>
 
-                        <div class="staff-viewer-container">
-                            <div class="staff-svg-wrapper" id="staff-svg-wrapper">
-                                <div style="height: 100%; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--secondary-text);">
-                                    <p style="font-size: 16px; margin: 0;">Clique em "Renderizar Pautas" para visualizar os compassos</p>
-                                    <p style="font-size: 14px; margin-top: 10px;">Compassos: ${targetMeasures.join(', ')}</p>
-                                </div>
-                            </div>
+                        <div class="control-group">
+                            <label>Zoom:</label>
+                            <input type="range" id="staff-zoom-slider" min="20" max="200" value="100" step="10" class="slider">
+                            <span id="staff-zoom-value">100%</span>
                         </div>
 
-                        <div class="staff-viewer-footer">
-                            <span id="staff-footer-info">Compassos: ${targetMeasures.join(', ')} | Parte: ${currentSymmetryPartIndex}</span>
+                        <div class="control-group">
+                            <button class="nav-btn" id="staff-scroll-left">← Scroll</button>
+                            <button class="nav-btn" id="staff-scroll-right">Scroll →</button>
+                            <button class="nav-btn" id="staff-fit-width">⬚ Fit Width</button>
                         </div>
+
+                        <div class="control-group info-badge">
+                            <span class="badge" id="staff-continuity-badge">
+                                ✅ Compassos contínuos
+                            </span>
+                        </div>
+
+                        <button class="btn-primary" id="staff-render-btn">
+                            🎨 Renderizar Pautas
+                        </button>
                     </div>
-                `;
+                </div>
 
-                // Instantiate the viewer class
-                const viewer = new StaffRenderingViewer(
-                    targetAnalysisType,
-                    targetMeasures,
-                    currentSymmetryPartIndex
-                );
+                <div class="staff-viewer-container">
+                    <div class="staff-svg-wrapper" id="staff-svg-wrapper">
+                        ${placeholder(available[0].measures)}
+                    </div>
+                </div>
 
-                console.log('Staff Rendering Viewer initialized:', {
-                    type: targetAnalysisType,
-                    measures: targetMeasures,
-                    partIndex: currentSymmetryPartIndex
-                });
+                <div class="staff-viewer-footer">
+                    <span id="staff-footer-info">Compassos: ${available[0].measures.join(', ')} | Parte: ${currentSymmetryPartIndex}</span>
+                </div>
+            </div>
+        `;
+
+        let viewer = null;
+        const mountViewer = () => {
+            const select = document.getElementById('symmetry-type-select');
+            const selected = available.find(t => t.key === select.value) || available[0];
+            document.getElementById('staff-viewer-type').textContent = selected.label;
+            document.getElementById('staff-footer-info').textContent =
+                `Compassos: ${selected.measures.join(', ')} | Parte: ${currentSymmetryPartIndex}`;
+            document.getElementById('staff-svg-wrapper').innerHTML = placeholder(selected.measures);
+            if (!viewer) {
+                viewer = new StaffRenderingViewer(selected.label, selected.measures, currentSymmetryPartIndex);
+            } else {
+                viewer.analysisType = selected.label;
+                viewer.measures = selected.measures;
             }
-        }
+            console.log('Staff Rendering Viewer ready:', selected.label, selected.measures, currentSymmetryPartIndex);
+        };
+
+        document.getElementById('symmetry-type-select').addEventListener('change', mountViewer);
+        mountViewer();
     }, 100);
 
     return html;
@@ -4151,7 +4177,7 @@ function downloadFile(content, filename, type) {
 
 
 async function selectSymmetryAnalysis(analysisType) {
-    if (!currentFilePath) {
+    if (!currentMediaId) {
         alert('Please upload a file first');
         return;
     }
@@ -4179,11 +4205,11 @@ async function selectSymmetryAnalysis(analysisType) {
     console.log('currentSymmetryAnalysisType set to:', window.currentSymmetryAnalysisType);
 
     try {
-        console.log('Fetching parts from /api/get-parts with file_path:', currentFilePath);
+        console.log('Fetching parts from /api/get-parts with media_id:', currentMediaId);
         const response = await fetch('/api/get-parts', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file_path: currentFilePath })
+            body: JSON.stringify({ media_id: currentMediaId })
         });
 
         console.log('Response status:', response.status);
@@ -4266,7 +4292,7 @@ async function analyzeSymmetryForInstrument(partIndex, partName) {
             : 'serial';  // symmetry_music21 always uses serial
 
         const requestBody = {
-            file_path: currentFilePath,
+            media_id: currentMediaId,
             analysis_type: analysisType,
             part_index: partIndex
         };
@@ -4274,6 +4300,13 @@ async function analyzeSymmetryForInstrument(partIndex, partName) {
         // Only add environment parameter for regular symmetry analysis
         if (analysisType === 'symmetry') {
             requestBody.environment = environment;
+            const motifInput = document.getElementById('symmetry-motif-length');
+            if (motifInput && motifInput.value) {
+                const motifLength = parseInt(motifInput.value, 10);
+                if (!Number.isNaN(motifLength)) {
+                    requestBody.motif_length = Math.min(16, Math.max(4, motifLength));
+                }
+            }
         }
 
         console.log('Sending symmetry analysis request:', requestBody);
@@ -4320,14 +4353,14 @@ function closeSymmetryInstruments() {
 /**
  * Detect tonality of the uploaded score
  */
-async function detectTonality(filePath) {
-    if (!filePath) return;
+async function detectTonality(mediaId) {
+    if (!mediaId) return;
 
     try {
         const response = await fetch('/api/detect-tonality', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file_path: filePath })
+            body: JSON.stringify({ media_id: mediaId })
         });
 
         if (!response.ok) {
@@ -4602,7 +4635,7 @@ class StaffRenderingViewer {
     async renderStaff() {
         try {
             // Validar file path
-            if (!currentFilePath) {
+            if (!currentMediaId) {
                 throw new Error('Nenhum ficheiro carregado. Por favor, carregue um ficheiro MusicXML primeiro.');
             }
 
@@ -4620,7 +4653,7 @@ class StaffRenderingViewer {
                 body: JSON.stringify({
                     measures: this.measures,
                     part_index: this.partIndex,
-                    file_path: currentFilePath
+                    media_id: currentMediaId
                 })
             });
 
@@ -4777,7 +4810,7 @@ class StaffRenderingViewer {
     }
 
     updateContinuityBadge(isContiguous) {
-        const badge = document.getElementById('staff-continuity-info');
+        const badge = document.getElementById('staff-continuity-badge');
         if (badge) {
             if (isContiguous) {
                 badge.classList.add('contiguous');
@@ -4790,7 +4823,7 @@ class StaffRenderingViewer {
     }
 
     updateFooterInfo(metadata) {
-        const footer = document.getElementById('staff-info-text');
+        const footer = document.getElementById('staff-footer-info');
         if (!footer) return;
 
         const measuresText = `Compassos: ${metadata.measures.join(', ')}`;
@@ -4806,18 +4839,18 @@ class StaffRenderingViewer {
     }
 
     showLoading() {
-        const output = document.getElementById('staff-rendering-output');
+        const output = document.getElementById('staff-svg-wrapper');
         if (output) {
-            output.innerHTML = '<div class="loading">⏳ Renderizando pautas...</div>';
+            output.innerHTML = '<div class="loading" style="padding: 24px; text-align: center;">⏳ Renderizando pautas...</div>';
         }
     }
 
     showError(message) {
-        const output = document.getElementById('staff-rendering-output');
+        const output = document.getElementById('staff-svg-wrapper');
         if (output) {
             output.innerHTML = `
-                <div class="error-message">
-                    ❌ <strong>Erro:</strong> ${message}
+                <div class="error-message" style="padding: 24px; text-align: center;">
+                    ❌ <strong>Erro:</strong> ${escapeHtml(message)}
                 </div>
             `;
         }

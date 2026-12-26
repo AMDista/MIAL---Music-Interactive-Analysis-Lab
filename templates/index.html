@@ -6,14 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Score Analyzer - Modern Interface</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='mial_icn.ico') }}">
-    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="{{ url_for('static', filename='vendor/marked.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/purify.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/plotly.min.js') }}"></script>
 
     <!-- Verovio Toolkit for professional music engraving (PRIMARY) -->
-    <!-- Local file (WASM-based, deterministic rendering from MusicXML) -->
-    <script src="{{ url_for('static', filename='verovio-toolkit.js') }}"></script>
+    <!-- Local single-file build (WASM embedded), no CDN dependency -->
+    <script src="{{ url_for('static', filename='verovio-toolkit-wasm.js') }}"></script>
     <script>
     // Initialize Verovio Toolkit
     console.log('🎼 Initializing Verovio Toolkit...');
@@ -50,9 +50,7 @@
         console.log('🎵 Loading VexFlow as fallback...');
 
         const sourceList = [
-            '{{ url_for("static", filename="vexflow.min.js") }}',  // PRIMARY: Local
-            'https://cdn.jsdelivr.net/npm/vexflow@4.2.5',           // Fallback 1
-            'https://unpkg.com/vexflow@4.2.5/build/vexflow.js'      // Fallback 2
+            '{{ url_for("static", filename="vexflow.min.js") }}'
         ];
 
         let currentIndex = 0;
@@ -547,6 +545,9 @@
                                 <select id="symmetry-instrument-select" class="instrument-select">
                                     <option value="">-- Select an instrument --</option>
                                 </select>
+                                <label for="symmetry-motif-length" style="display: block; margin: 14px 0 6px; color: var(--secondary-text);">Motif length (notes, tonal mode):</label>
+                                <input type="number" id="symmetry-motif-length" min="4" max="16" value="6" step="1"
+                                       style="width: 110px; padding: 6px 8px; background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px;">
                             </div>
                             <div class="symmetry-results" id="symmetry-results" style="display: none;">
                                 <!-- Single result will be loaded here -->

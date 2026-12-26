@@ -44,7 +44,7 @@ This file centralizes all AI model configurations, allowing easy manual editing 
 
 The application uses the following priority when loading configurations:
 
-1. **User Settings** (stored in `config.json` via the UI's "Advanced Options")
+1. **User Settings** (stored in `instance/config.json` via the UI's "Advanced Options")
    - These override the defaults from `ai_models.json`
    - Set in the application's settings panel
 
@@ -107,7 +107,7 @@ Add or modify AI system prompts for music analysis:
 
 - **User Settings Panel**: Advanced Options → AI Configuration
   - These settings override `ai_models.json` when set
-  - Stored in `config.json`
+  - Stored in `instance/config.json` (git-ignored)
   - Can be changed via the UI
 
 - **Default Fallback**: If no user settings are configured, the application uses defaults from `ai_models.json`
@@ -151,7 +151,7 @@ Add or modify AI system prompts for music analysis:
 
 ## Notes
 
-- **No Security Measures**: This file is intended for personal use only. API keys are stored in plain text. 
+- **No Security Measures**: This file is intended for personal use only. API keys are stored in plain text in `instance/config.json` (never committed; see `.gitignore`).
 - **User Settings Override**: Configurations set via the UI's "Advanced Options" will take precedence over `ai_models.json` defaults.
 - **Reload Required**: Changes to this file require restarting the application to take effect.
 - **Optional Fields**: Fields marked as not required can be omitted (e.g., `enabled` defaults to `true`).
@@ -160,6 +160,6 @@ Add or modify AI system prompts for music analysis:
 
 ## Related Files
 
-- **`config.json`**: User-configurable settings (created by the app, not included in repo)
-- **`app.py`**: Backend code that loads both configurations
+- **`instance/config.json`**: User-configurable settings (created by the app, git-ignored; see `config.example.json`)
+- **`mial/`**: Backend package that loads both configurations
 - **`static/script.js`**: Frontend code that calls the AI endpoints
