@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import re
 import tempfile
 import threading
 import time
@@ -198,8 +199,8 @@ def extract_measures(score: Any, measure_numbers: list[int], part_index: int = 0
         raise ValueError(f"Invalid measure numbers {invalid}. Valid range: 1-{len(all_measures)}")
 
     new_score = stream.Score()
-    if score.metadata is not None:
-        new_score.metadata = copy.deepcopy(score.metadata)
+    # Fragments are engraved standalone (one measure at a time in the harmony
+    # review): do not carry the movement title, which would be cropped there.
     new_part = stream.Part()
     new_part.partName = source_part.partName
     copy_measure_header(new_part, source_part)
@@ -208,7 +209,11 @@ def extract_measures(score: Any, measure_numbers: list[int], part_index: int = 0
         new_part.append(copy.deepcopy(all_measures[number - 1]))
     new_score.append(new_part)
 
-    return score_to_musicxml(new_score), {
+    musicxml = score_to_musicxml(new_score)
+    # Standalone fragments carry no movement title (Verovio would crop it).
+    musicxml = re.sub(r"<movement-title>.*?</movement-title>", "", musicxml, flags=re.DOTALL)
+    musicxml = re.sub(r"<work>.*?</work>", "", musicxml, flags=re.DOTALL)
+    return musicxml, {
         "measures": sorted(set(measure_numbers)),
         **calculate_gaps(measure_numbers),
         "part_name": part_name(score, part_index),
