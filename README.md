@@ -82,6 +82,16 @@ The proposal reproduces the published `acordes_tempo.py` output exactly on the *
 *   **Audit trail**: the `llm` state is stored with model, agent type, prompt version + hash, report hash, number of calls, temperature and context. The UI shows per measure the model's cifra/grau/função/comentário/confiança, marks differences against the script proposal, and lets you inspect the exact report that was sent.
 *   States now: `music21 sem ajustes` (`naive`), `music21 sob script` (`script`), `music21+LLM` (`llm`). The `controlo` label only exists after human revision (phase 3, next).
 
+**Phase 3 — human revision over the score, LLM correction and final score export (v1.3):** the **Harmonia** tab adds *4. Revisão humana — proposta na pauta e partitura final*.
+
+*   **Proposal over the score:** each measure is engraved with Verovio and the harmonic proposal is drawn as a layer of chord chips above the staff, aligned with the beats. A measure strip marks confirmed measures (`✔`).
+*   **Choose or add:** for every beat the selector lists the candidates — script top-3 (with score), naïve `chordify` label, LLM reading — or *✎ outra cifra…* for a custom chord from the closed vocabulary. Grau and função (T/S/D) are derived automatically on save by the same rules as the script (`roman_and_function`).
+*   **Human state (`humana`):** confirmations are stored per measure with `indice`, `numero`, `confirmado`, `cifras`; a confirmed measure overrides every other state. `Limpar confirmação` removes it.
+*   **LLM correction:** *Corrigir com o LLM* re-sends the factual report with the confirmed measures as mandatory instructions; the server re-applies the human choices after validation (a disobedient model cannot overwrite them) and records `correction`, `confirmed_measures` and `humana_hash` in the `llm` state metadata.
+*   **Final reading:** deterministic precedence per measure — `humana` > `llm` > `script`.
+*   **Score export:** *Gerar MusicXML* injects `<harmony>` elements (root, alter, kind, bass, offset) before the event at each chord's beat into a copy of the source (on the leading line part, preserving the rest of the score and any harmony already present); *Gerar MuseScore (.mscz)* converts that MusicXML with the MuseScore CLI (`mscore -o`, offscreen via `QT_QPA_PLATFORM=offscreen` and the local X display when needed). The binary can be overridden with `MIAL_MUSESCORE_BIN`; without MuseScore the endpoint answers 400 and MusicXML remains available.
+*   **API:** `POST /api/harmony/revision`, `/api/harmony/final-reading`, `/api/harmony/llm-correction`, `/api/harmony/export-score` (`format`: `musicxml` | `mscz`, optional `part_index`).
+
 ### 🤖 Optional AI Integration (BYOK — disabled by default)
 *   **AI Panel:** Integrated into each report section for contextual analysis. Only available after the user configures an API key.
 *   **Model Flexibility:** OpenAI-compatible remote endpoints, or local servers (LM Studio, LocalAI, Ollama).
@@ -187,6 +197,10 @@ All score endpoints take `media_id` (returned by `/upload`) instead of server fi
 | `POST` | `/api/harmony/export` | Download the proposal as `json` or `csv` |
 | `POST` | `/api/harmony/report` | Factual report (JSON + Markdown + SHA-256) that is sent to the model; also stores optional context |
 | `POST` | `/api/harmony/llm-reading` | Ask the configured model (`agent_type`: `remote`/`local`) for the structured reading; validated and stored as the `llm` state |
+| `POST` | `/api/harmony/revision` | Save/clear human confirmations (one measure or a list); derives grau/função; returns combined final reading |
+| `POST` | `/api/harmony/final-reading` | Combined reading (precedence `humana` > `llm` > `script`) |
+| `POST` | `/api/harmony/llm-correction` | Re-run the LLM reading with the confirmed measures as mandatory constraints |
+| `POST` | `/api/harmony/export-score` | Download the annotated score as `musicxml` (with `<harmony>`) or `mscz` (MuseScore CLI) |
 | `POST` | `/get_instrument_musicxml` | MusicXML for one instrument (optional measure range) |
 | `POST` | `/get_combined_musicxml` | Combined MusicXML for several instruments |
 | `GET`/`POST` | `/settings` | Read (keys masked) / save user settings |
@@ -213,6 +227,7 @@ mial/
 │   ├── preflight.py       # pre-reading rules (pitch state, leading line, time unit, provenance)
 │   ├── report.py          # factual report (Markdown/JSON + SHA-256) for the model
 │   ├── llm_reading.py     # closed vocabulary, JSON parsing, validation and chunking
+│   ├── score_export.py    # combined reading, <harmony> injection, MuseScore conversion
 │   └── symmetry.py        # R/I/RI occurrence search (tonal and serial)
 ├── routes/
     ├── settings.py        # pages, settings, prompts
@@ -251,6 +266,9 @@ MIAL is designed as a local application (`127.0.0.1` by default, no authenticati
 - API keys live only in `instance/config.json` (git-ignored) and never reach the browser.
 
 ## 📝 Version History
+
+### v1.3.0
+- **Harmony phase 3:** human review over the engraved score (chord proposal layer above the staff), candidate selection and custom chords from the closed vocabulary, `humana` state per measure, LLM correction with confirmed measures as hard constraints (re-applied server-side), final reading (`humana` > `llm` > `script`) and score export with `<harmony>` symbols as MusicXML or MuseScore `.mscz` (MuseScore CLI, `MIAL_MUSESCORE_BIN` override).
 
 ### v1.2.0
 - **Harmony phase 2 (`music21+LLM`):** factual report (hash SHA-256, context fields), versioned prompt v1, validated JSON reading against the closed chord vocabulary, chunking with automatic split retry for reasoning models, `llm` state with full audit metadata (model, agent, prompt version/hash, report hash, calls), diff against the script proposal in the UI, report viewer.

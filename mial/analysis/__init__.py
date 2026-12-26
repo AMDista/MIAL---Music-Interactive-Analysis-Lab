@@ -27,6 +27,13 @@ from .report import (
     render_harmony_report,
     report_hash,
 )
+from .score_export import (
+    ExportError,
+    annotate_cifra,
+    build_annotated_musicxml,
+    combine_reading,
+    convert_musicxml_to_mscz,
+)
 from .symmetry import (
     DEFAULT_MOTIF_LENGTH,
     analyze_symmetry,
@@ -37,6 +44,7 @@ from .symmetry import (
 __all__ = [
     "ADVANCED_ANALYSES",
     "DEFAULT_MOTIF_LENGTH",
+    "ExportError",
     "HarmonyError",
     "ReadingError",
     "analyse_harmony",
@@ -53,8 +61,12 @@ __all__ = [
     "analyze_symmetry_tonal",
     "analyze_texture",
     "analyze_voice_leading",
+    "annotate_cifra",
+    "build_annotated_musicxml",
     "build_harmony_report",
     "chunk_measure_indexes",
+    "combine_reading",
+    "convert_musicxml_to_mscz",
     "find_leading_line",
     "first_time_unit",
     "flat_script_chords",

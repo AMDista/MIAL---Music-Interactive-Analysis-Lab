@@ -4871,20 +4871,30 @@ class StaffRenderingViewer {
 let harmonyPreflightData = null;
 let harmonyProposalData = null;
 let harmonyLlmState = null;
+let harmonyHumana = null;
+let harmonyDraft = null;
+let harmonyReviewIdx = 0;
+let harmonySvgCache = {};
 
 function resetHarmonyState() {
     harmonyPreflightData = null;
     harmonyProposalData = null;
     harmonyLlmState = null;
+    harmonyHumana = null;
+    harmonyDraft = null;
+    harmonyReviewIdx = 0;
+    harmonySvgCache = {};
     const empty = document.getElementById('harmony-empty');
     const pre = document.getElementById('harmony-preflight');
     const prop = document.getElementById('harmony-proposal');
     const llm = document.getElementById('harmony-llm-panel');
+    const review = document.getElementById('harmony-review-panel');
     const staff = document.getElementById('harmony-staff-panel');
     if (empty) empty.style.display = 'block';
     if (pre) { pre.style.display = 'none'; pre.innerHTML = ''; }
     if (prop) { prop.style.display = 'none'; prop.innerHTML = ''; }
     if (llm) { llm.style.display = 'none'; llm.innerHTML = ''; }
+    if (review) { review.style.display = 'none'; review.innerHTML = ''; }
     if (staff) staff.style.display = 'none';
 }
 
@@ -4909,9 +4919,11 @@ async function harmonyOnTabOpen() {
             harmonyProposalData = scriptState.data;
             harmonyPreflightData = (scriptState.meta && scriptState.meta.preflight) || null;
             harmonyLlmState = states.llm || null;
+            harmonyHumana = states.humana ? states.humana.data : null;
             if (harmonyPreflightData) renderHarmonyPreflight();
             renderHarmonyProposal();
             renderHarmonyLlmPanel();
+            renderHarmonyReviewPanel();
             return;
         }
     } catch (error) {
@@ -5046,9 +5058,14 @@ async function harmonyComputeProposal() {
         harmonyPreflightData = data.preflight || harmonyPreflightData;
         harmonyProposalData = data.proposal;
         harmonyLlmState = null;
+        harmonyHumana = null;
+        harmonyDraft = null;
+        harmonyReviewIdx = 0;
+        harmonySvgCache = {};
         renderHarmonyPreflight();
         renderHarmonyProposal();
         renderHarmonyLlmPanel();
+        renderHarmonyReviewPanel();
     } catch (error) {
         if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
     } finally {
@@ -5316,7 +5333,9 @@ async function harmonyRequestLLM() {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
         harmonyLlmState = { data: data.reading, meta: data.meta };
+        harmonyDraft = null;
         renderHarmonyLlmPanel();
+        renderHarmonyReviewPanel();
     } catch (error) {
         if (btn) { btn.disabled = false; btn.textContent = 'Pedir leitura ao LLM'; }
         if (err) err.textContent = 'Erro: ' + error.message;
@@ -5344,5 +5363,374 @@ async function harmonyShowReport() {
         pre.style.display = 'block';
     } catch (error) {
         if (err) err.textContent = 'Erro: ' + error.message;
+    }
+}
+
+// -- Phase 3: human review over the score, LLM correction and score export ---
+
+function harmonyMeasureByIndex(idx) {
+    return ((harmonyProposalData && harmonyProposalData.measures) || []).find(m => m.idx === idx);
+}
+
+function harmonyCombinedForMeasure(idx) {
+    const prop = harmonyMeasureByIndex(idx);
+    const humanaEntry = ((harmonyHumana && harmonyHumana.measures) || [])
+        .find(m => m.indice === idx && m.confirmado);
+    if (humanaEntry) {
+        return { cifras: humanaEntry.cifras || [], origem: 'humana', confirmado: true };
+    }
+    const llmEntry = ((harmonyLlmState && harmonyLlmState.data && harmonyLlmState.data.compassos) || [])
+        .find(m => m.indice === idx);
+    if (llmEntry) {
+        return { cifras: llmEntry.cifras || [], origem: 'llm', confirmado: false };
+    }
+    const beatlen = (prop && prop.beatlen) || 1;
+    const cifras = ((prop && prop.chords) || []).map(c => ({
+        tempo: Math.round(c.off / beatlen),
+        cifra: c.label,
+        grau: c.roman || '',
+        funcao: c.function || ''
+    }));
+    return { cifras, origem: 'script', confirmado: false };
+}
+
+function harmonyBeatCandidates(measure, tempo) {
+    const prop = harmonyMeasureByIndex(measure.idx);
+    const labels = [];
+    const seen = new Set();
+    const add = (label, source) => {
+        if (!label || label === '?' || seen.has(label)) return;
+        seen.add(label);
+        labels.push({ label, source });
+    };
+    const llmEntry = ((harmonyLlmState && harmonyLlmState.data && harmonyLlmState.data.compassos) || [])
+        .find(m => m.indice === measure.idx);
+    if (llmEntry) {
+        (llmEntry.cifras || []).filter(c => Number(c.tempo) === tempo).forEach(c => add(c.cifra, 'LLM'));
+    }
+    const beat = prop && prop.beats ? prop.beats[tempo] : null;
+    if (beat) {
+        (beat.candidates || []).forEach(c => add(c.label, 'script ' + c.score));
+        if (beat.naive && beat.naive !== '?') add(beat.naive, 'sem ajustes');
+    }
+    return labels;
+}
+
+function harmonyDraftFromMeasure(idx) {
+    const combined = harmonyCombinedForMeasure(idx);
+    const draft = {};
+    combined.cifras.forEach(c => { draft[Number(c.tempo)] = c.cifra; });
+    return { idx, draft, origem: combined.origem, confirmado: combined.confirmado };
+}
+
+function renderHarmonyReviewPanel() {
+    const panel = document.getElementById('harmony-review-panel');
+    if (!panel) return;
+    if (!harmonyProposalData || !(harmonyProposalData.measures || []).length) {
+        panel.style.display = 'none';
+        return;
+    }
+    const measures = harmonyProposalData.measures;
+    if (!measures.some(m => m.idx === harmonyReviewIdx)) harmonyReviewIdx = measures[0].idx;
+    const humanaMap = {};
+    ((harmonyHumana && harmonyHumana.measures) || []).forEach(m => {
+        if (m.confirmado) humanaMap[m.indice] = m;
+    });
+    const confirmedCount = Object.keys(humanaMap).length;
+    const llmStatus = harmonyLlmState
+        ? (harmonyLlmState.meta && harmonyLlmState.meta.correction
+            ? `correção (${harmonyLlmState.meta.confirmed_measures} confirmados)`
+            : 'leitura inicial')
+        : 'não pedida';
+    const strip = measures.map(m => `
+        <button class="harmony-measure-btn ${m.idx === harmonyReviewIdx ? 'is-current' : ''} ${humanaMap[m.idx] ? 'is-confirmed' : ''}"
+                onclick="harmonyOpenMeasure(${m.idx})" title="Compasso ${escapeHtml(m.number)}">
+            ${humanaMap[m.idx] ? '✔ ' : ''}${escapeHtml(m.number)}
+        </button>`).join('');
+
+    panel.innerHTML = `
+        <div class="harmony-panel-head">
+            <h3>4. Revisão humana — proposta na pauta e partitura final</h3>
+            <div class="harmony-actions">
+                <button class="btn-primary harmony-small-btn" id="harmony-correct-btn" onclick="harmonyLlmCorrect()">Corrigir com o LLM (usando confirmados)</button>
+                <button class="btn-primary harmony-small-btn" id="harmony-export-xml-btn" onclick="harmonyExportScore('musicxml')">Gerar MusicXML</button>
+                <button class="btn-primary harmony-small-btn" id="harmony-export-mscz-btn" onclick="harmonyExportScore('mscz')">Gerar MuseScore (.mscz)</button>
+            </div>
+        </div>
+        <p class="harmony-hint">A proposta harmónica aparece sobre a pauta, alinhada pelos tempos. Escolha um dos candidatos ou escreva outra cifra (vocabulário fechado) e confirme compasso a compasso. O ficheiro final leva as leituras confirmadas e, nos restantes compassos, a leitura LLM (se existir) ou a proposta do script.</p>
+        <div class="harmony-facts">
+            <span class="harmony-fact">Confirmados: <strong>${confirmedCount}/${measures.length}</strong> compassos</span>
+            <span class="harmony-fact">Leitura LLM: <strong>${escapeHtml(llmStatus)}</strong></span>
+            <span class="harmony-fact" id="harmony-review-status"></span>
+        </div>
+        <div class="harmony-measure-strip">${strip}</div>
+        <div id="harmony-review-measure"></div>
+        <div class="harmony-actions"><span id="harmony-review-error" class="harmony-error"></span></div>
+    `;
+    panel.style.display = 'block';
+    renderHarmonyReviewMeasure();
+}
+
+function harmonyOpenMeasure(idx) {
+    if (harmonyReviewIdx === idx && harmonyDraft && harmonyDraft.idx === idx) return;
+    harmonyReviewIdx = idx;
+    harmonyDraft = null;
+    renderHarmonyReviewPanel();
+}
+
+function renderHarmonyReviewMeasure() {
+    const host = document.getElementById('harmony-review-measure');
+    const measure = harmonyMeasureByIndex(harmonyReviewIdx);
+    if (!host || !measure) return;
+    const draftState = harmonyDraft && harmonyDraft.idx === measure.idx
+        ? harmonyDraft
+        : harmonyDraftFromMeasure(measure.idx);
+    harmonyDraft = draftState;
+
+    const beatCount = Math.max(1, ((measure.beats || []).length));
+    const overlay = Object.keys(draftState.draft).map(Number).sort((a, b) => a - b).map(tempo => {
+        return `<span class="harmony-overlay-chip ${draftState.confirmado ? 'is-confirmed' : ''}" data-tempo="${tempo}" title="Tempo ${tempo + 1}">${escapeHtml(draftState.draft[tempo])}</span>`;
+    }).join('');
+
+    const controls = [];
+    for (let t = 0; t < beatCount; t++) {
+        const current = draftState.draft[t] || '';
+        const candidates = harmonyBeatCandidates(measure, t);
+        const optionList = ['<option value="">— (sem cifra)</option>']
+            .concat(candidates.map(c => `<option value="${escapeHtml(c.label)}" ${c.label === current ? 'selected' : ''}>${escapeHtml(c.label)} · ${escapeHtml(c.source)}</option>`))
+            .concat(current && !candidates.some(c => c.label === current) ? [`<option value="${escapeHtml(current)}" selected>${escapeHtml(current)} (atual)</option>`] : [])
+            .concat(['<option value="__custom__">✎ outra cifra…</option>'])
+            .join('');
+        controls.push(`
+            <label class="harmony-beat-control">
+                <span>t${t + 1}</span>
+                <select data-tempo="${t}" onchange="harmonyDraftChange(${t}, this.value)">${optionList}</select>
+            </label>`);
+    }
+
+    const origemLabel = draftState.confirmado
+        ? '✔ confirmado pelo investigador'
+        : (draftState.origem === 'llm' ? 'leitura LLM (não confirmada)' : 'proposta do script (não confirmada)');
+    host.innerHTML = `
+        <div class="harmony-review-head">
+            <span class="harmony-measure-number">C. ${escapeHtml(measure.number)}</span>
+            <span class="harmony-ts">${escapeHtml(measure.ts)}</span>
+            <span class="harmony-badge ${draftState.confirmado ? 'harmony-ok' : 'harmony-warn'}">${origemLabel}</span>
+            <div class="harmony-actions">
+                <button class="btn-primary harmony-small-btn" onclick="harmonyConfirmMeasure()">Confirmar compasso</button>
+                <button class="btn-primary harmony-small-btn" onclick="harmonyClearMeasure()">Limpar confirmação</button>
+            </div>
+        </div>
+        <div class="harmony-review-wrap">
+            <div class="harmony-review-overlay">${overlay}</div>
+            <div id="harmony-review-svg" class="harmony-review-svg"><p class="harmony-hint">A renderizar pauta…</p></div>
+        </div>
+        <div class="harmony-beat-controls">${controls.join('')}</div>
+    `;
+    renderHarmonyReviewSvg(measure);
+}
+
+function harmonyReviewPartIndex() {
+    const melodyRole = ((harmonyProposalData && harmonyProposalData.roles) || []).find(r => r.role === 'mel');
+    if (melodyRole) return melodyRole.index;
+    const leading = harmonyPreflightData && harmonyPreflightData.leading_line;
+    return leading && Number.isInteger(leading.part_index) ? leading.part_index : 0;
+}
+
+async function renderHarmonyReviewSvg(measure) {
+    const container = document.getElementById('harmony-review-svg');
+    if (!container) return;
+    const cacheKey = measure.idx;
+    if (harmonySvgCache[cacheKey]) {
+        container.innerHTML = harmonySvgCache[cacheKey];
+        positionHarmonyOverlay(measure);
+        return;
+    }
+    try {
+        const response = await fetch('/api/analysis/render-staff', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, measures: [measure.idx + 1], part_index: harmonyReviewPartIndex() })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        await window.verovioReady;
+        if (!window.vrvToolkit) throw new Error('Verovio não inicializado');
+        window.vrvToolkit.setOptions({
+            scale: 50,
+            adjustPageHeight: true,
+            pageHeight: 3000,
+            pageWidth: 2000,
+            breaks: 'none',
+            noFooter: true,
+            noHeader: true
+        });
+        if (!window.vrvToolkit.loadData(data.musicxml)) throw new Error('Falhou o carregamento do MusicXML');
+        const svg = window.vrvToolkit.renderToSVG(1, {});
+        harmonySvgCache[cacheKey] = svg;
+        const still = harmonyDraft && harmonyDraft.idx === measure.idx;
+        if (still && document.getElementById('harmony-review-svg')) {
+            document.getElementById('harmony-review-svg').innerHTML = svg;
+            positionHarmonyOverlay(measure);
+        }
+    } catch (error) {
+        container.innerHTML = `<p class="harmony-error">Erro: ${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function positionHarmonyOverlay(measure) {
+    const wrap = document.querySelector('.harmony-review-wrap');
+    const overlay = wrap ? wrap.querySelector('.harmony-review-overlay') : null;
+    const svg = document.querySelector('#harmony-review-svg svg');
+    if (!wrap || !overlay || !svg || !harmonyDraft) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const staffGroup = svg.querySelector('g.staff');
+    const measureGroup = svg.querySelector('g.measure');
+    const reference = staffGroup || measureGroup || svg;
+    const rect = reference.getBoundingClientRect();
+    const left = rect.left - wrapRect.left;
+    const width = rect.width;
+    const beatCount = Math.max(1, ((measure.beats || []).length));
+    overlay.querySelectorAll('.harmony-overlay-chip').forEach(chip => {
+        const tempo = Number(chip.dataset.tempo || 0);
+        const x = left + width * ((tempo + 0.5) / beatCount);
+        chip.style.left = x + 'px';
+    });
+}
+
+window.addEventListener('resize', () => {
+    if (!harmonyProposalData) return;
+    const measure = harmonyMeasureByIndex(harmonyReviewIdx);
+    if (measure && document.querySelector('#harmony-review-svg svg')) {
+        positionHarmonyOverlay(measure);
+    }
+});
+
+function harmonyDraftChange(tempo, value) {
+    if (!harmonyDraft) return;
+    if (value === '__custom__') {
+        const current = harmonyDraft.draft[tempo] || '';
+        const entered = window.prompt('Cifra para o tempo ' + (tempo + 1) + ' (vocabulário fechado: C, Cm, G7, Bb/D, dim7, m7b5, N.C. …)', current);
+        if (entered === null) { renderHarmonyReviewMeasure(); return; }
+        const clean = entered.trim();
+        if (!clean) delete harmonyDraft.draft[tempo];
+        else harmonyDraft.draft[tempo] = clean;
+    } else if (value === '') {
+        delete harmonyDraft.draft[tempo];
+    } else {
+        harmonyDraft.draft[tempo] = value;
+    }
+    renderHarmonyReviewMeasure();
+}
+
+async function harmonyConfirmMeasure() {
+    if (!harmonyDraft) return;
+    const errorBox = document.getElementById('harmony-review-error');
+    if (errorBox) errorBox.textContent = '';
+    const draft = harmonyDraft.draft;
+    const cifras = Object.keys(draft).map(Number).sort((a, b) => a - b)
+        .map(tempo => ({ tempo, cifra: draft[tempo] }));
+    try {
+        const response = await fetch('/api/harmony/revision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, indice: harmonyDraft.idx, cifras, confirmado: true })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyHumana = data.humana;
+        const confirmed = new Set((harmonyHumana.measures || []).filter(m => m.confirmado).map(m => m.indice));
+        const measures = harmonyProposalData.measures || [];
+        const next = measures.find(m => m.idx > harmonyDraft.idx && !confirmed.has(m.idx))
+            || measures.find(m => !confirmed.has(m.idx));
+        harmonyReviewIdx = next ? next.idx : harmonyDraft.idx;
+        harmonyDraft = null;
+        renderHarmonyReviewPanel();
+    } catch (error) {
+        if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
+    }
+}
+
+async function harmonyClearMeasure() {
+    const errorBox = document.getElementById('harmony-review-error');
+    if (errorBox) errorBox.textContent = '';
+    try {
+        const response = await fetch('/api/harmony/revision', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, indice: harmonyReviewIdx, confirmado: false })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyHumana = data.humana;
+        harmonyDraft = null;
+        renderHarmonyReviewPanel();
+    } catch (error) {
+        if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
+    }
+}
+
+async function harmonyLlmCorrect() {
+    if (!harmonyProposalData) return;
+    const btn = document.getElementById('harmony-correct-btn');
+    const errorBox = document.getElementById('harmony-review-error');
+    if (errorBox) errorBox.textContent = '';
+    if (btn) { btn.disabled = true; btn.textContent = 'A corrigir com o LLM…'; }
+    const { agent } = harmonyActiveModel();
+    const contextInput = document.getElementById('harmony-ctx-obra');
+    const context = contextInput
+        ? collectHarmonyContext()
+        : ((harmonyLlmState && harmonyLlmState.meta && harmonyLlmState.meta.context) || {});
+    try {
+        const response = await fetch('/api/harmony/llm-correction', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, agent_type: agent, context })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyLlmState = { data: data.reading, meta: data.meta };
+        harmonyDraft = null;
+        renderHarmonyLlmPanel();
+        renderHarmonyReviewPanel();
+    } catch (error) {
+        const still = document.getElementById('harmony-review-error');
+        if (still) still.textContent = 'Erro: ' + error.message;
+    } finally {
+        const button = document.getElementById('harmony-correct-btn');
+        if (button) { button.disabled = false; button.textContent = 'Corrigir com o LLM (usando confirmados)'; }
+    }
+}
+
+async function harmonyExportScore(fmt) {
+    if (!currentMediaId) return;
+    const errorBox = document.getElementById('harmony-review-error');
+    if (errorBox) errorBox.textContent = '';
+    try {
+        const response = await fetch('/api/harmony/export-score', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, format: fmt })
+        });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        const blob = await response.blob();
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = /filename="?([^";]+)"?/.exec(disposition);
+        const filename = match ? match[1] : `harmonia.${fmt === 'mscz' ? 'mscz' : 'musicxml'}`;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    } catch (error) {
+        const still = document.getElementById('harmony-review-error');
+        if (still) still.textContent = 'Erro a gerar: ' + error.message;
+        else alert('Erro a gerar: ' + error.message);
     }
 }
