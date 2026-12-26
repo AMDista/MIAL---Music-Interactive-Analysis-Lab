@@ -10,7 +10,7 @@ A modern web application for MusicXML score analysis, powered by [music21](https
 
 If you use MIAL in your research, please cite:
 
-> Alves, Miguel. (2025). MIAL — Music Interactive Analysis Lab (v0.7.1.1). Zenodo. https://doi.org/10.5281/zenodo.17834711
+> Alves, Miguel. (2025). MIAL — Music Interactive Analysis Lab (v0.8.1). Zenodo. https://doi.org/10.5281/zenodo.17834710
 
 ## AI Transparency Notice
 
@@ -269,18 +269,8 @@ MIAL is designed as a local application (`127.0.0.1` by default, no authenticati
 
 ## 📝 Version History
 
-### v1.3.0
-- **Harmony phase 3:** human review over the engraved score (chord proposal layer above the staff), candidate selection and custom chords from the closed vocabulary, `humana` state per measure, LLM correction with confirmed measures as hard constraints (re-applied server-side), final reading (`humana` > `llm` > `script`) and score export with `<harmony>` symbols as MusicXML or MuseScore `.mscz` (MuseScore CLI, `MIAL_MUSESCORE_BIN` override).
-
-### v1.2.0
-- **Harmony phase 2 (`music21+LLM`):** factual report (hash SHA-256, context fields), versioned prompt v1, validated JSON reading against the closed chord vocabulary, chunking with automatic split retry for reasoning models, `llm` state with full audit metadata (model, agent, prompt version/hash, report hash, calls), diff against the script proposal in the UI, report viewer.
-
-### v1.1.0
-- **Harmony tab (phase 1 of the thesis `music21+LLM` method):** pre-reading gates (pitch state, leading line, time unit, provenance/OMR), weighted per-beat chord proposal (`music21 sob script`, parameters of Quadro L.1) side by side with `music21 sem ajustes`, Roman numeral + inversion + function (T/S/D, L-R3 cadential 6/4), per-measure staff viewer, JSON/CSV export, persisted `naive`/`script` states in `instance/analyses/<media_id>/`.
-- Role overrides for melody/bass parts; proposal reproduces `acordes_tempo.py` exactly on the *Autos Pastoris* case study.
-- Footer/version corrected to CC BY 4.0 / v1.1.0.
-
-### v1.0.0
+### v0.8.1
+- **Harmony reading (thesis `music21+LLM` method):** pre-reading gates (pitch state, leading line, time unit, provenance/OMR); weighted per-beat chord proposal (`music21 sob script`, parameters of Quadro L.1) side by side with `music21 sem ajustes`, Roman numeral + inversion + function (T/S/D, L-R3 cadential 6/4) and role overrides for melody/bass parts; factual report (SHA-256) and validated LLM reading with audit metadata (model, agent, prompt version/hash, report hash, calls); human review over the engraved score (candidate selection, custom chords, `humana` state, LLM correction with confirmed measures as hard constraints); final reading (`humana` > `llm` > `script`); annotated score view (leading line or full score) and score export with `<harmony>` symbols as MusicXML or MuseScore `.mscz`; JSON/CSV export of the proposal; persisted `naive`/`script`/`llm`/`humana` states in `instance/analyses/<media_id>/`. The script proposal reproduces `acordes_tempo.py` exactly on the *Autos Pastoris* case study.
 - **Corrected symmetry analysis:** R/I/RI are now searched as occurrences of the transformed opening motif (tonal) or of all row forms (serial); scores are note coverage; occurrences, motif and transformations are reported; motif length is configurable; the staff viewer has a transformation selector and its controls now match the rendered markup.
 - **Backend restructuring:** Flask app factory with blueprints and modules (`mial/`), uploads addressed by `media_id` with TTL cleanup and size limit, TTL/LRU score cache, validated settings stored in `instance/config.json` (API keys masked in the UI).
 - **Security:** removed arbitrary `file_path` endpoints (path traversal), neutralised upload filename traversal, no `debug=True`/`0.0.0.0` default, no secrets in version control, Markdown sanitised with DOMPurify.
@@ -304,7 +294,7 @@ MIAL is designed as a local application (`127.0.0.1` by default, no authenticati
 
 ## License
 
-This project is licensed under **CC BY 4.0** — see [LICENSE](LICENSE) and the [Zenodo record](https://doi.org/10.5281/zenodo.17834711).
+This project is licensed under **CC BY 4.0** — see [LICENSE](LICENSE) and the [Zenodo record](https://doi.org/10.5281/zenodo.17834710).
 
 ## 🤝 Contribution
 
