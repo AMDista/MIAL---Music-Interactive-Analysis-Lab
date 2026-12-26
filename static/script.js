@@ -133,6 +133,10 @@ function initializeTabs() {
 
             // Log for debugging
             console.log('Switched to tab:', tabName);
+
+            if (tabName === 'harmony') {
+                harmonyOnTabOpen();
+            }
         });
     });
 }
@@ -306,6 +310,7 @@ async function handleFileUpload(event) {
 
         const data = await response.json();
         currentMediaId = data.media_id;
+        resetHarmonyState();
 
         displayScoreInfo(data);
         displayInstruments(data.instrument_names);
@@ -4859,3 +4864,308 @@ class StaffRenderingViewer {
 
 // NÃO instanciar em DOMContentLoaded!
 // A classe será instanciada APÓS renderizar análise simétrica
+
+// ========================================
+// HARMONY TAB — music21 sob script (thesis method, phase 1)
+// ========================================
+let harmonyPreflightData = null;
+let harmonyProposalData = null;
+
+function resetHarmonyState() {
+    harmonyPreflightData = null;
+    harmonyProposalData = null;
+    const empty = document.getElementById('harmony-empty');
+    const pre = document.getElementById('harmony-preflight');
+    const prop = document.getElementById('harmony-proposal');
+    const staff = document.getElementById('harmony-staff-panel');
+    if (empty) empty.style.display = 'block';
+    if (pre) { pre.style.display = 'none'; pre.innerHTML = ''; }
+    if (prop) { prop.style.display = 'none'; prop.innerHTML = ''; }
+    if (staff) staff.style.display = 'none';
+}
+
+async function harmonyOnTabOpen() {
+    const empty = document.getElementById('harmony-empty');
+    if (!currentMediaId) {
+        if (empty) empty.style.display = 'block';
+        return;
+    }
+    if (harmonyProposalData) { renderHarmonyProposal(); return; }
+    if (harmonyPreflightData) { renderHarmonyPreflight(); return; }
+    try {
+        const response = await fetch('/api/harmony/state', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId })
+        });
+        const data = await response.json();
+        const scriptState = data && data.harmony && data.harmony.states && data.harmony.states.script;
+        if (response.ok && scriptState && scriptState.data) {
+            harmonyProposalData = scriptState.data;
+            harmonyPreflightData = (scriptState.meta && scriptState.meta.preflight) || null;
+            if (harmonyPreflightData) renderHarmonyPreflight();
+            renderHarmonyProposal();
+            return;
+        }
+    } catch (error) {
+        console.warn('No stored harmony state:', error);
+    }
+    await harmonyLoadPreflight();
+}
+
+async function harmonyLoadPreflight() {
+    if (!currentMediaId) return;
+    const pre = document.getElementById('harmony-preflight');
+    if (pre) {
+        pre.style.display = 'block';
+        pre.innerHTML = '<p class="harmony-hint">A ler a partitura…</p>';
+    }
+    try {
+        const response = await fetch('/api/harmony/preflight', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyPreflightData = data;
+        harmonyProposalData = null;
+        renderHarmonyPreflight();
+    } catch (error) {
+        if (pre) pre.innerHTML = `<p class="harmony-error">Erro: ${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function roleLabel(role) {
+    return role === 'mel' ? 'melodia' : role === 'bass' ? 'baixo' : 'interior';
+}
+
+function renderHarmonyPreflight() {
+    const pf = harmonyPreflightData;
+    if (!pf) return;
+    const empty = document.getElementById('harmony-empty');
+    if (empty) empty.style.display = 'none';
+    const container = document.getElementById('harmony-preflight');
+    if (!container) return;
+
+    const parts = pf.parts || [];
+    const roles = pf.default_roles || [];
+    const roleSource = (harmonyProposalData && harmonyProposalData.roles) ? harmonyProposalData.roles : roles;
+    const roleByIndex = {};
+    roleSource.forEach(r => { roleByIndex[r.index] = r.role; });
+
+    const pitchLabel = pf.pitch_state === 'written'
+        ? '⚠️ altura escrita (partes transpositoras)'
+        : '✅ altura de concerto (armação igual em todas as partes)';
+    const beatQ = Number(pf.time_unit.beat_quarter);
+    const beatLabel = beatQ === 1 ? '1 semínima' : `${beatQ} semínimas`;
+    const leading = pf.leading_line;
+    const leadingLabel = leading
+        ? `${escapeHtml(leading.part_name)} (coincide com ${leading.support.length} parte(s))`
+        : '—';
+    const software = (pf.provenance && pf.provenance.software && pf.provenance.software.join(', ')) || '—';
+    const warnings = (pf.warnings || []).map(w => `<li>${escapeHtml(w)}</li>`).join('');
+    const melodyOptions = parts
+        .map(p => `<option value="${p.index}">${escapeHtml(p.name)} (${roleLabel(roleByIndex[p.index] || 'inner')})</option>`)
+        .join('');
+    const bassChecks = parts.map(p => {
+        const isBass = roleByIndex[p.index] === 'bass';
+        return `<label class="harmony-check"><input type="checkbox" class="harmony-bass-check" value="${p.index}" ${isBass ? 'checked' : ''}> ${escapeHtml(p.name)}</label>`;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="harmony-panel-head">
+            <h3>1. Pré-leitura</h3>
+            <span class="harmony-badge ${pf.pitch_state === 'written' ? 'harmony-warn' : 'harmony-ok'}">${pitchLabel}</span>
+        </div>
+        <div class="harmony-facts">
+            <span class="harmony-fact">Fórmula: <strong>${escapeHtml(pf.time_unit.label)}</strong> (tempo = ${beatLabel})</span>
+            <span class="harmony-fact">Linha condutora sugerida: <strong>${leadingLabel}</strong></span>
+            <span class="harmony-fact">Software: <strong>${escapeHtml(software)}</strong></span>
+            <span class="harmony-fact">Papéis em vigor: <strong>${roleSource.map(r => escapeHtml(r.name) + ' — ' + roleLabel(r.role)).join(' · ')}</strong></span>
+        </div>
+        ${warnings ? `<ul class="harmony-warnings">${warnings}</ul>` : ''}
+        <div class="harmony-controls">
+            <label class="harmony-field">
+                <span>Linha condutora (melodia)</span>
+                <select id="harmony-melody-part">
+                    <option value="">Automático (por nome do instrumento)</option>
+                    ${melodyOptions}
+                </select>
+            </label>
+            <div class="harmony-field">
+                <span>Partes graves (baixo)</span>
+                <div class="harmony-checks">${bassChecks}</div>
+            </div>
+        </div>
+        <div class="harmony-actions">
+            <button class="btn-primary" id="harmony-compute-btn" onclick="harmonyComputeProposal()">Calcular proposta (music21 sob script)</button>
+            <span id="harmony-compute-error" class="harmony-error"></span>
+        </div>
+    `;
+    container.style.display = 'block';
+    const proposal = document.getElementById('harmony-proposal');
+    if (proposal && !harmonyProposalData) {
+        proposal.style.display = 'none';
+        proposal.innerHTML = '';
+    }
+}
+
+async function harmonyComputeProposal() {
+    if (!currentMediaId) return;
+    const button = document.getElementById('harmony-compute-btn');
+    const errorBox = document.getElementById('harmony-compute-error');
+    if (errorBox) errorBox.textContent = '';
+    if (button) { button.disabled = true; button.textContent = 'A calcular…'; }
+
+    const payload = { media_id: currentMediaId };
+    const melodyValue = document.getElementById('harmony-melody-part').value;
+    const bass = Array.from(document.querySelectorAll('.harmony-bass-check:checked'))
+        .map(cb => parseInt(cb.value, 10));
+    const defaultBass = (harmonyPreflightData.default_roles || [])
+        .filter(r => r.role === 'bass').map(r => r.index).sort((a, b) => a - b).join(',');
+    const chosenBass = bass.slice().sort((a, b) => a - b).join(',');
+    if (melodyValue !== '') payload.melody_part = parseInt(melodyValue, 10);
+    if (chosenBass !== defaultBass && bass.length > 0) payload.bass_parts = bass;
+
+    try {
+        const response = await fetch('/api/harmony/proposal', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyPreflightData = data.preflight || harmonyPreflightData;
+        harmonyProposalData = data.proposal;
+        renderHarmonyPreflight();
+        renderHarmonyProposal();
+    } catch (error) {
+        if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
+    } finally {
+        if (button) { button.disabled = false; button.textContent = 'Calcular proposta (music21 sob script)'; }
+    }
+}
+
+function renderHarmonyProposal() {
+    const p = harmonyProposalData;
+    if (!p) return;
+    const container = document.getElementById('harmony-proposal');
+    if (!container) return;
+    const rolesText = (p.roles || [])
+        .map(r => `${escapeHtml(r.name)} — ${roleLabel(r.role)}`)
+        .join(' · ');
+
+    let html = `
+        <div class="harmony-panel-head">
+            <h3>2. Proposta por tempo</h3>
+            <div class="harmony-actions">
+                <button class="btn-primary harmony-small-btn" onclick="harmonyExport('json')">Descarregar JSON</button>
+                <button class="btn-primary harmony-small-btn" onclick="harmonyExport('csv')">Descarregar CSV</button>
+            </div>
+        </div>
+        <p class="harmony-summary">${escapeHtml(p.summary)} · ${rolesText}</p>
+        <div class="harmony-legend">
+            <span><span class="harmony-dot harmony-dot-naive"></span> music21 sem ajustes (chordify)</span>
+            <span><span class="harmony-dot harmony-dot-script"></span> music21 sob script (proposta)</span>
+            <span>Cifra proposta · grau · função (T/S/D)</span>
+        </div>
+        <div class="harmony-measures">`;
+
+    for (const m of p.measures || []) {
+        const chords = (m.chords || []).map(c => {
+            const roman = c.roman ? ` <span class="harmony-roman">${escapeHtml(c.roman)}</span>` : '';
+            const fn = c.function ? ` <span class="harmony-function harmony-fn-${escapeHtml(c.function)}">${escapeHtml(c.function)}</span>` : '';
+            return `<span class="harmony-chord"><strong>${escapeHtml(c.label)}</strong>${roman}${fn}</span>`;
+        }).join(' ');
+        const beats = (m.beats || []).map(b => `
+            <div class="harmony-beat" title="Tempo ${b.beat + 1} (offset ${b.off} semínimas)">
+                <div class="harmony-beat-index">t${b.beat + 1}</div>
+                <div class="harmony-beat-naive">${escapeHtml(b.naive || '—')}</div>
+                <div class="harmony-beat-script">${escapeHtml(b.script_label || '—')}</div>
+            </div>`).join('');
+        html += `
+            <div class="harmony-measure">
+                <div class="harmony-measure-head">
+                    <span class="harmony-measure-number">C. ${escapeHtml(m.number)}</span>
+                    <span class="harmony-ts">${escapeHtml(m.ts)}</span>
+                    <span class="harmony-measure-chords">${chords || '<span class="harmony-none">—</span>'}</span>
+                    <button class="btn-primary harmony-small-btn" onclick="renderHarmonyStaff(${Number(m.idx) + 1})">Ver pauta</button>
+                </div>
+                <div class="harmony-beats">${beats}</div>
+            </div>`;
+    }
+    html += '</div>';
+    container.innerHTML = html;
+    container.style.display = 'block';
+}
+
+async function harmonyExport(fmt) {
+    if (!currentMediaId) return;
+    try {
+        const response = await fetch('/api/harmony/export', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, format: fmt })
+        });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || `HTTP ${response.status}`);
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `harmonia_${currentMediaId.slice(0, 8)}.${fmt}`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    } catch (error) {
+        alert('Erro ao exportar: ' + error.message);
+    }
+}
+
+async function renderHarmonyStaff(measurePosition) {
+    const panel = document.getElementById('harmony-staff-panel');
+    const container = document.getElementById('harmony-staff-svg');
+    const title = document.getElementById('harmony-staff-title');
+    if (!panel || !container) return;
+    const melodyRole = ((harmonyProposalData && harmonyProposalData.roles) || []).find(r => r.role === 'mel');
+    const partIndex = melodyRole ? melodyRole.index : 0;
+    panel.style.display = 'block';
+    title.textContent = `Compasso ${measurePosition}`;
+    container.innerHTML = '<p class="harmony-hint">A renderizar…</p>';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    try {
+        const response = await fetch('/api/analysis/render-staff', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, measures: [measurePosition], part_index: partIndex })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        await window.verovioReady;
+        if (!window.vrvToolkit) throw new Error('Verovio não inicializado');
+        window.vrvToolkit.setOptions({
+            scale: 45,
+            adjustPageHeight: true,
+            pageHeight: 4000,
+            pageWidth: 2400,
+            breaks: 'none',
+            noFooter: true,
+            noHeader: true
+        });
+        if (!window.vrvToolkit.loadData(data.musicxml)) throw new Error('Falhou o carregamento do MusicXML');
+        const svg = window.vrvToolkit.renderToSVG(1, {});
+        title.textContent = `Compasso ${measurePosition} — ${data.metadata.part_name}`;
+        container.innerHTML = svg;
+    } catch (error) {
+        container.innerHTML = `<p class="harmony-error">Erro: ${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function closeHarmonyStaff() {
+    const panel = document.getElementById('harmony-staff-panel');
+    if (panel) panel.style.display = 'none';
+}

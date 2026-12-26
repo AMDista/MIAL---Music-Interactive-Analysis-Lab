@@ -167,6 +167,15 @@ class MediaStore:
         except (UploadError, OSError):
             pass
 
+    def list_ids(self) -> set[str]:
+        if not self.root.exists():
+            return set()
+        return {
+            entry.name
+            for entry in self.root.iterdir()
+            if entry.is_dir() and self.is_valid_id(entry.name)
+        }
+
     def _write_meta(self, media_id: str, meta: dict[str, Any]) -> None:
         directory = self.root / media_id
         meta_path = directory / "meta.json"

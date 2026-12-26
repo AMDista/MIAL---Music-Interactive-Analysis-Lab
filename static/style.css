@@ -2318,3 +2318,83 @@ textarea {
 }
 
 /* ======================================== */
+/* Harmony tab (music21 sob script — thesis method) */
+.harmony-section {
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 24px;
+}
+.harmony-intro { color: var(--secondary-text); font-size: 0.92rem; margin: 6px 0 18px; line-height: 1.5; }
+.harmony-empty, .harmony-hint { color: var(--secondary-text); padding: 18px 4px; }
+.harmony-panel {
+    margin-top: 18px;
+    padding: 18px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--bg-secondary);
+}
+.harmony-panel-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.harmony-panel-head h3 { margin: 0; font-size: 1.02rem; color: var(--light-text); }
+.harmony-badge { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+.harmony-ok { background: rgba(76, 175, 80, 0.16); color: var(--success-green); }
+.harmony-warn { background: rgba(255, 152, 0, 0.16); color: var(--warning-orange); }
+.harmony-facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 10px; }
+.harmony-fact { font-size: 0.86rem; color: var(--secondary-text); }
+.harmony-fact strong { color: var(--light-text); font-weight: 600; }
+.harmony-warnings {
+    margin: 8px 0 12px; padding: 10px 12px 10px 28px;
+    border-left: 3px solid var(--warning-orange);
+    background: rgba(255, 152, 0, 0.08);
+    border-radius: 6px; color: var(--light-text); font-size: 0.86rem;
+}
+.harmony-warnings li { margin: 3px 0; }
+.harmony-controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0; }
+.harmony-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--secondary-text); }
+.harmony-field select {
+    background: var(--bg-tertiary); color: var(--light-text);
+    border: 1px solid var(--border-color); border-radius: 6px;
+    padding: 7px 9px; min-width: 240px;
+}
+.harmony-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--light-text); font-size: 0.85rem; }
+.harmony-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.harmony-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+.harmony-small-btn { padding: 5px 10px; font-size: 0.8rem; }
+.harmony-error { color: var(--error-red); font-size: 0.85rem; }
+.harmony-summary { font-size: 0.86rem; color: var(--secondary-text); margin-bottom: 8px; }
+.harmony-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 0.8rem; color: var(--secondary-text); margin-bottom: 12px; }
+.harmony-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+.harmony-dot-naive { background: var(--secondary-text); }
+.harmony-dot-script { background: var(--accent-blue); }
+.harmony-measures { display: flex; flex-direction: column; gap: 8px; }
+.harmony-measure {
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    background: var(--card-bg);
+}
+.harmony-measure-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.harmony-measure-number { font-weight: 700; color: var(--light-text); min-width: 54px; }
+.harmony-ts { font-size: 0.8rem; color: var(--secondary-text); }
+.harmony-measure-chords { flex: 1 1 240px; display: flex; flex-wrap: wrap; gap: 6px; }
+.harmony-chord { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 8px; border-radius: 6px; background: rgba(77, 158, 255, 0.12); color: var(--light-text); font-size: 0.86rem; }
+.harmony-roman { color: var(--accent-blue); font-size: 0.82rem; }
+.harmony-function { font-size: 0.72rem; font-weight: 700; padding: 1px 5px; border-radius: 4px; }
+.harmony-fn-T { background: rgba(76, 175, 80, 0.2); color: var(--success-green); }
+.harmony-fn-S { background: rgba(187, 134, 252, 0.2); color: var(--accent-purple-light); }
+.harmony-fn-D { background: rgba(255, 152, 0, 0.2); color: var(--warning-orange); }
+.harmony-none { color: var(--secondary-text); }
+.harmony-beats { display: flex; flex-wrap: wrap; gap: 6px; }
+.harmony-beat {
+    min-width: 96px; padding: 6px 8px; border-radius: 6px;
+    border: 1px solid var(--border-color); background: var(--bg-tertiary);
+    display: flex; flex-direction: column; gap: 2px;
+}
+.harmony-beat-index { font-size: 0.68rem; color: var(--secondary-text); text-transform: uppercase; letter-spacing: 0.04em; }
+.harmony-beat-naive { font-size: 0.78rem; color: var(--secondary-text); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.2); }
+.harmony-beat-script { font-size: 0.9rem; font-weight: 600; color: var(--accent-blue); }
+.harmony-staff-svg { overflow: auto; background: #ffffff; border-radius: 8px; padding: 10px; min-height: 120px; }
+.harmony-staff-svg svg { max-width: none; }

@@ -1,4 +1,4 @@
-"""Music analysis core (music21): general, advanced and symmetry analyses."""
+"""Music analysis core (music21): general, advanced, harmony and symmetry analyses."""
 
 from .advanced import (
     ADVANCED_ANALYSES,
@@ -13,6 +13,8 @@ from .advanced import (
     analyze_voice_leading,
 )
 from .general import analyze_score
+from .harmony import HarmonyError, analyse_harmony, flat_script_chords
+from .preflight import find_leading_line, first_time_unit, run_preflight
 from .symmetry import (
     DEFAULT_MOTIF_LENGTH,
     analyze_symmetry,
@@ -23,6 +25,8 @@ from .symmetry import (
 __all__ = [
     "ADVANCED_ANALYSES",
     "DEFAULT_MOTIF_LENGTH",
+    "HarmonyError",
+    "analyse_harmony",
     "analyze_cadences",
     "analyze_chromatic",
     "analyze_complete_statistics",
@@ -36,4 +40,8 @@ __all__ = [
     "analyze_symmetry_tonal",
     "analyze_texture",
     "analyze_voice_leading",
+    "find_leading_line",
+    "first_time_unit",
+    "flat_script_chords",
+    "run_preflight",
 ]

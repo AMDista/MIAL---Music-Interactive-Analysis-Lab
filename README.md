@@ -62,6 +62,18 @@ Users who activate the AI integration and publish AI-assisted analysis are respo
     *   **Staff Viewer:** for each transformation with occurrences, the corresponding measures are rendered with Verovio; the transformation to display can be chosen in a selector.
 *   **Other Advanced Analyses:** Cadence detection, modulation tracking, voice leading, dissonance, harmonic functions, phrase structure, texture, chromatic analysis, complete statistics.
 
+### 🎼 Harmony Reading — thesis four-state method (v1.1, phase 1)
+
+New **Harmonia** tab implementing the method described in the thesis (§2.5.4, Annexes J/L):
+
+*   **Pre-reading (Anexo J, A.12):** concert vs written pitch from the key signature of each part, transposing parts, leading-line suggestion (first 80 notes, 80 % coincidence, tie → highest part), time unit (compound metres → dotted beat), provenance (`<software>` field, OMR flagged).
+*   **`music21 sem ajustes` (`chordify`)** shown per beat next to the proposal.
+*   **`music21 sob script`** — weighted chord proposal per beat (duration × part role × metric position, chord templates with penalties, bass bonus, continuity and per-measure reduction; parameters of Quadro L.1), plus Roman numeral, inversion and function (T/S/D) with the L-R3 cadential 6/4 rule.
+*   **Proposal table** per measure/beat with the two states side by side, staff viewer for the selected measure (Verovio), JSON/CSV export of the proposal.
+*   States are persisted per score (`naive`, `script`) under `instance/analyses/<media_id>/`; the LLM reading and human-revision states arrive in the next phases.
+
+The proposal reproduces the published `acordes_tempo.py` output exactly on the *Autos Pastoris* case study (32 measures, byte-identical labels, scores and reduction).
+
 ### 🤖 Optional AI Integration (BYOK — disabled by default)
 *   **AI Panel:** Integrated into each report section for contextual analysis. Only available after the user configures an API key.
 *   **Model Flexibility:** OpenAI-compatible remote endpoints, or local servers (LM Studio, LocalAI, Ollama).
@@ -161,6 +173,10 @@ All score endpoints take `media_id` (returned by `/upload`) instead of server fi
 | `POST` | `/api/detect-tonality` | Detected key and tonic pitch class |
 | `POST` | `/api/advanced-analysis` | `analysis_type` in `cadences`, `modulation`, `voice_leading`, `dissonance`, `harmonic_functions`, `phrase_structure`, `texture_advanced`, `chromatic_analysis`, `statistics`, `symmetry` (accepts `environment`, `part_index`, `motif_length`) |
 | `POST` | `/api/analysis/render-staff` | Trimmed MusicXML for given measures/part |
+| `POST` | `/api/harmony/preflight` | Pre-reading: pitch state, leading line, time unit, provenance, warnings |
+| `POST` | `/api/harmony/proposal` | Weighted chord proposal per beat (naive + script states); accepts `melody_part`, `bass_parts` overrides |
+| `POST` | `/api/harmony/state` | Stored reading states for a score |
+| `POST` | `/api/harmony/export` | Download the proposal as `json` or `csv` |
 | `POST` | `/get_instrument_musicxml` | MusicXML for one instrument (optional measure range) |
 | `POST` | `/get_combined_musicxml` | Combined MusicXML for several instruments |
 | `GET`/`POST` | `/settings` | Read (keys masked) / save user settings |
@@ -178,15 +194,19 @@ mial/
 ├── config.py              # settings (instance/config.json) and prompt defaults
 ├── storage.py             # uploads: server IDs, size limit, TTL cleanup, title extraction
 ├── score.py               # score cache (TTL/LRU) and MusicXML measure extraction
+├── analyses.py            # persisted reading states per score (naive/script/llm/humana)
 ├── ai.py                  # OpenAI-compatible pass-through
 ├── analysis/
 │   ├── general.py         # general report (melodic, rhythmic, harmonic reduction)
 │   ├── advanced.py        # cadences, modulation, voice leading, texture, statistics…
+│   ├── harmony.py         # weighted chord proposal per beat (Quadro L.1) + degrees/functions
+│   ├── preflight.py       # pre-reading rules (pitch state, leading line, time unit, provenance)
 │   └── symmetry.py        # R/I/RI occurrence search (tonal and serial)
 └── routes/
     ├── settings.py        # pages, settings, prompts
     ├── media.py           # upload and score data endpoints
-    └── analysis.py        # analysis, report and AI endpoints
+    ├── analysis.py        # analysis, report and AI endpoints
+    └── harmony.py         # preflight, proposal, state and export endpoints
 templates/index.html       # UI
 static/
 ├── script.js, style.css
@@ -218,6 +238,11 @@ MIAL is designed as a local application (`127.0.0.1` by default, no authenticati
 - API keys live only in `instance/config.json` (git-ignored) and never reach the browser.
 
 ## 📝 Version History
+
+### v1.1.0
+- **Harmony tab (phase 1 of the thesis `music21+LLM` method):** pre-reading gates (pitch state, leading line, time unit, provenance/OMR), weighted per-beat chord proposal (`music21 sob script`, parameters of Quadro L.1) side by side with `music21 sem ajustes`, Roman numeral + inversion + function (T/S/D, L-R3 cadential 6/4), per-measure staff viewer, JSON/CSV export, persisted `naive`/`script` states in `instance/analyses/<media_id>/`.
+- Role overrides for melody/bass parts; proposal reproduces `acordes_tempo.py` exactly on the *Autos Pastoris* case study.
+- Footer/version corrected to CC BY 4.0 / v1.1.0.
 
 ### v1.0.0
 - **Corrected symmetry analysis:** R/I/RI are now searched as occurrences of the transformed opening motif (tonal) or of all row forms (serial); scores are note coverage; occurrences, motif and transformations are reported; motif length is configurable; the staff viewer has a transformation selector and its controls now match the rendered markup.
