@@ -4870,17 +4870,21 @@ class StaffRenderingViewer {
 // ========================================
 let harmonyPreflightData = null;
 let harmonyProposalData = null;
+let harmonyLlmState = null;
 
 function resetHarmonyState() {
     harmonyPreflightData = null;
     harmonyProposalData = null;
+    harmonyLlmState = null;
     const empty = document.getElementById('harmony-empty');
     const pre = document.getElementById('harmony-preflight');
     const prop = document.getElementById('harmony-proposal');
+    const llm = document.getElementById('harmony-llm-panel');
     const staff = document.getElementById('harmony-staff-panel');
     if (empty) empty.style.display = 'block';
     if (pre) { pre.style.display = 'none'; pre.innerHTML = ''; }
     if (prop) { prop.style.display = 'none'; prop.innerHTML = ''; }
+    if (llm) { llm.style.display = 'none'; llm.innerHTML = ''; }
     if (staff) staff.style.display = 'none';
 }
 
@@ -4899,12 +4903,15 @@ async function harmonyOnTabOpen() {
             body: JSON.stringify({ media_id: currentMediaId })
         });
         const data = await response.json();
-        const scriptState = data && data.harmony && data.harmony.states && data.harmony.states.script;
+        const states = (data && data.harmony && data.harmony.states) || {};
+        const scriptState = states.script;
         if (response.ok && scriptState && scriptState.data) {
             harmonyProposalData = scriptState.data;
             harmonyPreflightData = (scriptState.meta && scriptState.meta.preflight) || null;
+            harmonyLlmState = states.llm || null;
             if (harmonyPreflightData) renderHarmonyPreflight();
             renderHarmonyProposal();
+            renderHarmonyLlmPanel();
             return;
         }
     } catch (error) {
@@ -5038,8 +5045,10 @@ async function harmonyComputeProposal() {
         if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
         harmonyPreflightData = data.preflight || harmonyPreflightData;
         harmonyProposalData = data.proposal;
+        harmonyLlmState = null;
         renderHarmonyPreflight();
         renderHarmonyProposal();
+        renderHarmonyLlmPanel();
     } catch (error) {
         if (errorBox) errorBox.textContent = 'Erro: ' + error.message;
     } finally {
@@ -5168,4 +5177,172 @@ async function renderHarmonyStaff(measurePosition) {
 function closeHarmonyStaff() {
     const panel = document.getElementById('harmony-staff-panel');
     if (panel) panel.style.display = 'none';
+}
+
+// -- Phase 2: factual report + music21+LLM reading ---------------------------
+
+function harmonyActiveModel() {
+    const agent = (appConfig && appConfig.agent) === 'local' ? 'local' : 'remote';
+    const model = agent === 'local' ? (appConfig.localModel || '') : (appConfig.remoteModel || '');
+    return { agent, model };
+}
+
+function collectHarmonyContext() {
+    const fields = ['obra', 'ato_cena', 'genero_funcao', 'personagens_vozes', 'contexto_dramatico'];
+    const context = {};
+    fields.forEach(field => {
+        const input = document.getElementById('harmony-ctx-' + field);
+        if (input && input.value.trim()) context[field] = input.value.trim();
+    });
+    return context;
+}
+
+function renderHarmonyLlmPanel() {
+    const panel = document.getElementById('harmony-llm-panel');
+    if (!panel) return;
+    if (!harmonyProposalData) { panel.style.display = 'none'; return; }
+    const { agent, model } = harmonyActiveModel();
+    const storedContext = (harmonyLlmState && harmonyLlmState.meta && harmonyLlmState.meta.context) || {};
+    const value = (field) => escapeHtml(storedContext[field] || '');
+    const agentLabel = agent === 'local' ? 'local' : 'remoto';
+    const modelLabel = model
+        ? `${escapeHtml(model)} (agente ${agentLabel})`
+        : `nenhum modelo definido para o agente ${agentLabel} — configure em Opções`;
+
+    let resultHtml = '';
+    if (harmonyLlmState && harmonyLlmState.data) {
+        const meta = harmonyLlmState.meta || {};
+        const compassos = harmonyLlmState.data.compassos || [];
+        const proposalByIdx = {};
+        (harmonyProposalData.measures || []).forEach(m => { proposalByIdx[m.idx] = m; });
+        let compared = 0, diffs = 0, totalCifras = 0, confSum = 0, confCount = 0;
+        const blocks = compassos.map(m => {
+            const prop = proposalByIdx[m.indice];
+            const rows = (m.cifras || []).map(c => {
+                totalCifras += 1;
+                confSum += Number(c.confianca || 0);
+                confCount += 1;
+                const beat = prop && prop.beats ? prop.beats[c.tempo] : null;
+                const scriptLabel = beat ? beat.script_label : null;
+                let diffBadge = '';
+                if (scriptLabel) {
+                    compared += 1;
+                    if (scriptLabel !== c.cifra) {
+                        diffs += 1;
+                        diffBadge = ` <span class="harmony-diff-badge">≠ script: ${escapeHtml(scriptLabel)}</span>`;
+                    }
+                }
+                const alternativa = c.alternativa ? `<span class="harmony-alt">alt.: ${escapeHtml(c.alternativa)}</span>` : '';
+                return `<tr class="${diffBadge ? 'harmony-llm-diff-row' : ''}">
+                    <td>t${Number(c.tempo) + 1}</td>
+                    <td><strong>${escapeHtml(c.cifra)}</strong>${diffBadge}</td>
+                    <td class="harmony-roman">${escapeHtml(c.grau || '')}</td>
+                    <td><span class="harmony-function harmony-fn-${escapeHtml(c.funcao || '')}">${escapeHtml(c.funcao || '')}</span></td>
+                    <td>${Math.round(Number(c.confianca || 0) * 100)}%</td>
+                    <td>${escapeHtml(c.comentario || '')}${alternativa}</td>
+                </tr>`;
+            }).join('');
+            const ton = m.tonalidade && m.tonalidade !== harmonyProposalData.key
+                ? ` <span class="harmony-ts">${escapeHtml(m.tonalidade)}</span>` : '';
+            return `<div class="harmony-measure">
+                <div class="harmony-measure-head">
+                    <span class="harmony-measure-number">C. ${escapeHtml(m.numero)}</span>${ton}
+                </div>
+                <table class="harmony-llm-table">
+                    <thead><tr><th>tempo</th><th>cifra LLM</th><th>grau</th><th>função</th><th>conf.</th><th>comentário</th></tr></thead>
+                    <tbody>${rows || '<tr><td colspan="6" class="harmony-none">—</td></tr>'}</tbody>
+                </table>
+            </div>`;
+        }).join('');
+        const avgConf = confCount ? Math.round((confSum / confCount) * 100) : 0;
+        const hashShort = String(meta.report_hash || '').slice(0, 12);
+        resultHtml = `
+            <div class="harmony-llm-meta">
+                <span class="harmony-badge harmony-ok">music21+LLM — proposta do modelo; aguarda revisão humana</span>
+                <span class="harmony-fact">Modelo: <strong>${escapeHtml(meta.model || '—')}</strong> (${escapeHtml(meta.agent_type || '—')})</span>
+                <span class="harmony-fact">Prompt: <strong>${escapeHtml(meta.prompt_version || '—')}</strong></span>
+                <span class="harmony-fact">Relatório: <strong>${escapeHtml(hashShort)}</strong></span>
+                <span class="harmony-fact">${Number(meta.chunks || 1)} chamada(s)</span>
+            </div>
+            <p class="harmony-summary">${compassos.length} compasso(s) · ${totalCifras} cifra(s) · ${diffs} diferença(s) face à proposta do script em ${compared} tempo(s) comparado(s) · confiança média ${avgConf}%</p>
+            <div class="harmony-llm-measures">${blocks}</div>`;
+    }
+
+    panel.innerHTML = `
+        <div class="harmony-panel-head">
+            <h3>3. Leitura music21 + LLM</h3>
+            <div class="harmony-actions">
+                <button class="btn-primary harmony-small-btn" id="harmony-llm-btn" onclick="harmonyRequestLLM()">Pedir leitura ao LLM</button>
+                <button class="btn-primary harmony-small-btn" id="harmony-report-btn" onclick="harmonyShowReport()">Ver relatório factual</button>
+            </div>
+        </div>
+        <p class="harmony-hint">O modelo recebe apenas o relatório factual (nunca o MusicXML) e a resposta é validada contra o vocabulário fechado de cifras. O estado <strong>music21+LLM</strong> é uma proposta; o rótulo <strong>controlo</strong> só existe depois da revisão humana (fase seguinte).</p>
+        <div class="harmony-facts">
+            <span class="harmony-fact">Modelo em uso: <strong>${modelLabel}</strong></span>
+            <span class="harmony-fact">Temperatura: <strong>0,1</strong></span>
+        </div>
+        <details class="harmony-context">
+            <summary>Contexto para o relatório (opcional)</summary>
+            <div class="harmony-context-grid">
+                <label class="harmony-field"><span>Obra</span><input id="harmony-ctx-obra" value="${value('obra')}" placeholder="Autos Pastoris"></label>
+                <label class="harmony-field"><span>Ato/cena</span><input id="harmony-ctx-ato_cena" value="${value('ato_cena')}" placeholder="Canto dos Anjos"></label>
+                <label class="harmony-field"><span>Género/função</span><input id="harmony-ctx-genero_funcao" value="${value('genero_funcao')}" placeholder="Auto pastoril"></label>
+                <label class="harmony-field"><span>Personagens/vozes</span><input id="harmony-ctx-personagens_vozes" value="${value('personagens_vozes')}" placeholder="Anjos, pastores"></label>
+                <label class="harmony-field harmony-field-wide"><span>Contexto dramático</span><textarea id="harmony-ctx-contexto_dramatico" rows="2" placeholder="Breve descrição da cena">${value('contexto_dramatico')}</textarea></label>
+            </div>
+        </details>
+        <div class="harmony-actions">
+            <span id="harmony-llm-error" class="harmony-error"></span>
+        </div>
+        <pre id="harmony-report-pre" class="harmony-report-pre" style="display: none;"></pre>
+        ${resultHtml}
+    `;
+    panel.style.display = 'block';
+}
+
+async function harmonyRequestLLM() {
+    if (!currentMediaId) return;
+    const btn = document.getElementById('harmony-llm-btn');
+    const err = document.getElementById('harmony-llm-error');
+    if (err) err.textContent = '';
+    if (btn) { btn.disabled = true; btn.textContent = 'A aguardar o modelo…'; }
+    const { agent } = harmonyActiveModel();
+    try {
+        const response = await fetch('/api/harmony/llm-reading', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, agent_type: agent, context: collectHarmonyContext() })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        harmonyLlmState = { data: data.reading, meta: data.meta };
+        renderHarmonyLlmPanel();
+    } catch (error) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Pedir leitura ao LLM'; }
+        if (err) err.textContent = 'Erro: ' + error.message;
+    }
+}
+
+async function harmonyShowReport() {
+    if (!currentMediaId) return;
+    const pre = document.getElementById('harmony-report-pre');
+    const err = document.getElementById('harmony-llm-error');
+    if (!pre) return;
+    if (pre.style.display !== 'none' && pre.textContent) {
+        pre.style.display = 'none';
+        return;
+    }
+    try {
+        const response = await fetch('/api/harmony/report', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ media_id: currentMediaId, context: collectHarmonyContext() })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+        pre.textContent = `# Relatório enviado ao modelo\n# sha256: ${data.hash}\n\n${data.markdown}`;
+        pre.style.display = 'block';
+    } catch (error) {
+        if (err) err.textContent = 'Erro: ' + error.message;
+    }
 }

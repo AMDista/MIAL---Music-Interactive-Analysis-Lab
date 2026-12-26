@@ -2398,3 +2398,37 @@ textarea {
 .harmony-beat-script { font-size: 0.9rem; font-weight: 600; color: var(--accent-blue); }
 .harmony-staff-svg { overflow: auto; background: #ffffff; border-radius: 8px; padding: 10px; min-height: 120px; }
 .harmony-staff-svg svg { max-width: none; }
+
+/* Harmony tab — Phase 2: LLM reading */
+.harmony-llm-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 6px; }
+.harmony-llm-measures { display: flex; flex-direction: column; gap: 8px; }
+.harmony-llm-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+.harmony-llm-table th {
+    text-align: left; font-weight: 600; font-size: 0.72rem; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--secondary-text); padding: 4px 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+.harmony-llm-table td { padding: 5px 8px; vertical-align: top; color: var(--light-text); border-bottom: 1px solid rgba(255,255,255,0.04); }
+.harmony-llm-diff-row td { background: rgba(255, 152, 0, 0.07); }
+.harmony-diff-badge {
+    display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 4px;
+    background: rgba(255, 152, 0, 0.18); color: var(--warning-orange);
+    font-size: 0.72rem; font-weight: 600;
+}
+.harmony-alt { display: block; font-size: 0.76rem; color: var(--secondary-text); margin-top: 2px; }
+.harmony-context { margin: 10px 0; font-size: 0.86rem; }
+.harmony-context summary { cursor: pointer; color: var(--secondary-text); }
+.harmony-context-grid { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 10px; }
+.harmony-field-wide { flex: 1 1 100%; }
+.harmony-context-grid input, .harmony-context-grid textarea {
+    background: var(--bg-tertiary); color: var(--light-text);
+    border: 1px solid var(--border-color); border-radius: 6px;
+    padding: 7px 9px; min-width: 220px; font: inherit;
+}
+.harmony-context-grid textarea { width: 100%; resize: vertical; }
+.harmony-report-pre {
+    margin: 8px 0 12px; padding: 12px; max-height: 340px; overflow: auto;
+    background: var(--bg-tertiary); color: var(--light-text);
+    border: 1px solid var(--border-color); border-radius: 8px;
+    font-size: 0.78rem; line-height: 1.45; white-space: pre-wrap;
+}

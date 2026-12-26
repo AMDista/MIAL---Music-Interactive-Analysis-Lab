@@ -312,7 +312,7 @@ def analyse_harmony(score: Any, roles_override: dict[int, str] | None = None) ->
         beat_length = 1.5 if (denominator == 8 and numerator % 3 == 0) else 4.0 / denominator
         beat_count = max(1, round(min(highest, measure_length) / beat_length)) if highest > 0 else 1
 
-        notes: list[tuple[float, float, int, int, str]] = []
+        notes: list[tuple[float, float, int, int, str, int, str]] = []
         for part_index, measures in enumerate(measures_by_part):
             if measure_index >= len(measures):
                 continue
@@ -323,7 +323,17 @@ def analyse_harmony(score: Any, roles_override: dict[int, str] | None = None) ->
                 if duration == 0:
                     continue
                 for pitch_obj in element.pitches:
-                    notes.append((offset, offset + duration, int(pitch_obj.pitchClass), int(pitch_obj.midi), roles[part_index]))
+                    notes.append(
+                        (
+                            offset,
+                            offset + duration,
+                            int(pitch_obj.pitchClass),
+                            int(pitch_obj.midi),
+                            roles[part_index],
+                            part_index,
+                            pitch_obj.nameWithOctave.replace("-", "b"),
+                        )
+                    )
 
         beats: list[dict[str, Any]] = []
         for beat_index in range(beat_count):
@@ -331,7 +341,9 @@ def analyse_harmony(score: Any, roles_override: dict[int, str] | None = None) ->
             weights: dict[int, float] = {}
             sounding: list[Any] = []
             accompaniment = False
-            for note_start, note_end, pc, midi, role in notes:
+            melody_parts: list[tuple[int, str]] = []
+            acc_parts: list[tuple[int, str]] = []
+            for note_start, note_end, pc, midi, role, _part_index, note_name in notes:
                 overlap = min(note_end, end) - max(note_start, start)
                 if overlap <= 0:
                     continue
@@ -344,8 +356,21 @@ def analyse_harmony(score: Any, roles_override: dict[int, str] | None = None) ->
                 sounding.append(m21pitch.Pitch(midi=midi))
                 if role != "mel":
                     accompaniment = True
+                if role == "mel":
+                    if start - 1e-6 <= note_start < end - 1e-6:
+                        melody_parts.append((midi, note_name))
+                    elif note_start < start - 1e-6 < note_end:
+                        melody_parts.append((midi, f"({note_name})"))
+                else:
+                    if note_start < start - 1e-6 < note_end:
+                        acc_parts.append((midi, f"({note_name})"))
+                    else:
+                        suffix = "'" if note_start > start + 1e-6 else ""
+                        acc_parts.append((midi, note_name + suffix))
 
-            at_start = sorted((midi, pc) for (s, e, pc, midi, _role) in notes if s <= start + 1e-6 < e)
+            at_start = sorted(
+                (midi, pc) for (s, e, pc, midi, _role, _part_index, _name) in notes if s <= start + 1e-6 < e
+            )
             bass_pc = at_start[0][1] if at_start else None
             candidates = best_chord(weights, bass_pc, beat_previous) if weights else []
             naive = naive_label(sounding)
@@ -360,6 +385,8 @@ def analyse_harmony(score: Any, roles_override: dict[int, str] | None = None) ->
                     "best": best,
                     "naive": naive,
                     "acc": accompaniment,
+                    "melody": [name for _, name in sorted(set(melody_parts))],
+                    "accompaniment": [name for _, name in sorted(set(acc_parts))],
                 }
             )
             if candidates:

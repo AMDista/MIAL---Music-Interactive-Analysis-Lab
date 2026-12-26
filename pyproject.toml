@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mial"
-version = "1.1.0"
+version = "1.2.0"
 description = "MIAL — Music Interactive Analysis Lab: MusicXML analysis with music21, Verovio rendering and optional BYOK AI."
 readme = "README.md"
 requires-python = ">=3.10"
