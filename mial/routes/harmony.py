@@ -5,12 +5,28 @@ from __future__ import annotations
 import csv
 import io
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from flask import Blueprint, Response, current_app, jsonify
 
+from ..ai import AIError, chat_completion
 from ..analysis.harmony import HarmonyError, analyse_harmony, flat_script_chords, role_for
+from ..analysis.llm_reading import (
+    ReadingError,
+    chunk_measure_indexes,
+    parse_llm_json,
+    validate_reading,
+)
 from ..analysis.preflight import run_preflight
+from ..analysis.report import (
+    PROMPT_FILENAME,
+    build_harmony_report,
+    clean_context,
+    load_prompt_template,
+    render_harmony_report,
+    report_hash,
+)
 from ..score import part_name
 from ..storage import UploadError
 from . import error_response, json_body, media_id_from, score_for
@@ -132,6 +148,142 @@ def harmony_proposal() -> Any:
         return error_response(exc.message, exc.status_code)
     except Exception as exc:
         logger.exception("harmony proposal failed")
+        return error_response(str(exc), 500)
+
+
+def _require_script_state(media_id: str) -> dict[str, Any] | None:
+    states = _analyses().load(media_id).get("states", {})
+    script_state = states.get("script")
+    if not script_state or not script_state.get("data"):
+        return None
+    return script_state
+
+
+def _report_for(media_id: str, data: dict[str, Any]) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    meta = _media().get_meta(media_id) or {}
+    script_state = _require_script_state(media_id)
+    if script_state is None:
+        raise LookupError
+    context = clean_context(data.get("context")) if "context" in data else _analyses().get_context(media_id)
+    if "context" in data:
+        _analyses().set_context(media_id, context)
+    report = build_harmony_report(
+        script_state["data"],
+        (script_state.get("meta") or {}).get("preflight"),
+        context,
+        title=meta.get("title"),
+        media_id=media_id,
+    )
+    return report, report_hash(report), context
+
+
+@bp.route("/api/harmony/report", methods=["POST"])
+def harmony_report() -> Any:
+    try:
+        data = json_body()
+        media_id = media_id_from(data)
+        try:
+            report, digest, context = _report_for(media_id, data)
+        except LookupError:
+            return error_response("Ainda não há proposta guardada para este ficheiro", 404)
+        return jsonify(
+            {
+                "report": report,
+                "markdown": render_harmony_report(report),
+                "hash": digest,
+                "context": context,
+            }
+        )
+    except UploadError as exc:
+        return error_response(exc.message, exc.status_code)
+    except Exception as exc:
+        logger.exception("harmony report failed")
+        return error_response(str(exc), 500)
+
+
+@bp.route("/api/harmony/llm-reading", methods=["POST"])
+def harmony_llm_reading() -> Any:
+    try:
+        data = json_body()
+        media_id = media_id_from(data)
+        try:
+            report, digest, _context = _report_for(media_id, data)
+        except LookupError:
+            return error_response("Ainda não há proposta guardada para este ficheiro", 404)
+
+        agent_type = str(data.get("agent_type") or "remote").lower()
+        if agent_type not in ("remote", "local"):
+            return error_response("agent_type inválido (use 'remote' ou 'local')", 400)
+        config = current_app.extensions["mial_config"]
+        settings = config.ai_settings(agent_type)
+        model = (settings.get("model") or "").strip()
+        if not model:
+            return error_response("Modelo não configurado para o agente escolhido", 400)
+
+        template, prompt_version, prompt_digest = load_prompt_template()
+        chunks = chunk_measure_indexes(report)
+        call_counter = {"count": 0}
+
+        def read_indexes(indexes: list[int]) -> list[dict[str, Any]]:
+            markdown = render_harmony_report(report, measure_indexes=indexes)
+            user_content = (
+                f"Relatório factual (compassos com índice {indexes[0]} a {indexes[-1]}):\n\n"
+                f"{markdown}\n"
+                "Responde apenas com o JSON pedido, para os compassos deste relatório."
+            )
+            call_counter["count"] += 1
+            raw = chat_completion(
+                config,
+                agent_type,
+                [
+                    {"role": "system", "content": template},
+                    {"role": "user", "content": user_content},
+                ],
+                temperature=0.1,
+                max_tokens=16000,
+            )
+            if not (raw or "").strip():
+                # Thinking models can spend the whole token budget on reasoning and
+                # return an empty answer; split the interval and retry.
+                if len(indexes) > 1:
+                    middle = len(indexes) // 2
+                    return read_indexes(indexes[:middle]) + read_indexes(indexes[middle:])
+                raise ReadingError(
+                    f"O modelo devolveu uma resposta vazia para o compasso índice {indexes[0]} "
+                    "(orçamento de tokens esgotado pelo raciocínio do modelo?)."
+                )
+            payload = parse_llm_json(raw)
+            return validate_reading(payload, report, set(indexes))["compassos"]
+
+        merged: list[dict[str, Any]] = []
+        for indexes in chunks:
+            merged.extend(read_indexes(indexes))
+        merged.sort(key=lambda item: item["indice"])
+
+        reading = {"method": "llm", "key": report.get("key"), "compassos": merged}
+        meta = {
+            "source": "music21+LLM (proposta do modelo; aguarda revisão humana)",
+            "model": model,
+            "agent_type": agent_type,
+            "prompt_file": f"config/prompts/{PROMPT_FILENAME}",
+            "prompt_version": prompt_version,
+            "prompt_hash": prompt_digest,
+            "report_hash": digest,
+            "chunks": call_counter["count"],
+            "temperature": 0.1,
+            "context": report.get("context") or {},
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        _analyses().save_state(media_id, "llm", reading, meta=meta)
+        return jsonify({"reading": reading, "meta": meta, "report_hash": digest})
+    except ReadingError as exc:
+        return error_response(f"Resposta do modelo inválida: {exc}", 502)
+    except AIError as exc:
+        return error_response(str(exc), 400)
+    except UploadError as exc:
+        return error_response(exc.message, exc.status_code)
+    except Exception as exc:
+        logger.exception("harmony llm reading failed")
         return error_response(str(exc), 500)
 
 

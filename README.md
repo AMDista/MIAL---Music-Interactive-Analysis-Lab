@@ -74,6 +74,14 @@ New **Harmonia** tab implementing the method described in the thesis (§2.5.4, A
 
 The proposal reproduces the published `acordes_tempo.py` output exactly on the *Autos Pastoris* case study (32 measures, byte-identical labels, scores and reduction).
 
+**Phase 2 — `music21+LLM` (v1.2):** the **Harmonia** tab adds a third step, *3. Leitura music21 + LLM*.
+
+*   **Factual report** (`mial/analysis/report.py`): deterministic Markdown/JSON built from the script proposal and the pre-reading — per beat: melody notes `[...]`, accompaniment `{...}`, bass, weights, naïve label, top-3 candidates; plus key, time unit, leading line, roles and optional context (obra, ato/cena, género/função, personagens/vozes, contexto dramático). SHA-256 hashed; the model never receives the MusicXML.
+*   **Versioned protocol prompt** (`config/prompts/harmony_reading.md`, v1) with a closed chord vocabulary (`C`, `Cm`, `G7`, `Bdim7`, `Cm7b5`, `Caug`, `C6`, `C/E`, `N.C.`), Roman numeral/function rules and a strict JSON schema.
+*   **Validated reading** (`mial/analysis/llm_reading.py`): the response is parsed, checks every measure/beat, the closed vocabulary and T/S/D functions; invalid answers are rejected (502) and never saved. Intervals are chunked by size and automatically split again when a reasoning model returns an empty answer (token budget exhausted).
+*   **Audit trail**: the `llm` state is stored with model, agent type, prompt version + hash, report hash, number of calls, temperature and context. The UI shows per measure the model's cifra/grau/função/comentário/confiança, marks differences against the script proposal, and lets you inspect the exact report that was sent.
+*   States now: `music21 sem ajustes` (`naive`), `music21 sob script` (`script`), `music21+LLM` (`llm`). The `controlo` label only exists after human revision (phase 3, next).
+
 ### 🤖 Optional AI Integration (BYOK — disabled by default)
 *   **AI Panel:** Integrated into each report section for contextual analysis. Only available after the user configures an API key.
 *   **Model Flexibility:** OpenAI-compatible remote endpoints, or local servers (LM Studio, LocalAI, Ollama).
@@ -177,6 +185,8 @@ All score endpoints take `media_id` (returned by `/upload`) instead of server fi
 | `POST` | `/api/harmony/proposal` | Weighted chord proposal per beat (naive + script states); accepts `melody_part`, `bass_parts` overrides |
 | `POST` | `/api/harmony/state` | Stored reading states for a score |
 | `POST` | `/api/harmony/export` | Download the proposal as `json` or `csv` |
+| `POST` | `/api/harmony/report` | Factual report (JSON + Markdown + SHA-256) that is sent to the model; also stores optional context |
+| `POST` | `/api/harmony/llm-reading` | Ask the configured model (`agent_type`: `remote`/`local`) for the structured reading; validated and stored as the `llm` state |
 | `POST` | `/get_instrument_musicxml` | MusicXML for one instrument (optional measure range) |
 | `POST` | `/get_combined_musicxml` | Combined MusicXML for several instruments |
 | `GET`/`POST` | `/settings` | Read (keys masked) / save user settings |
@@ -201,12 +211,15 @@ mial/
 │   ├── advanced.py        # cadences, modulation, voice leading, texture, statistics…
 │   ├── harmony.py         # weighted chord proposal per beat (Quadro L.1) + degrees/functions
 │   ├── preflight.py       # pre-reading rules (pitch state, leading line, time unit, provenance)
+│   ├── report.py          # factual report (Markdown/JSON + SHA-256) for the model
+│   ├── llm_reading.py     # closed vocabulary, JSON parsing, validation and chunking
 │   └── symmetry.py        # R/I/RI occurrence search (tonal and serial)
-└── routes/
+├── routes/
     ├── settings.py        # pages, settings, prompts
     ├── media.py           # upload and score data endpoints
     ├── analysis.py        # analysis, report and AI endpoints
-    └── harmony.py         # preflight, proposal, state and export endpoints
+    └── harmony.py         # preflight, proposal, report, llm-reading, state and export endpoints
+config/prompts/harmony_reading.md  # versioned protocol prompt for the LLM reading (v1)
 templates/index.html       # UI
 static/
 ├── script.js, style.css
@@ -238,6 +251,9 @@ MIAL is designed as a local application (`127.0.0.1` by default, no authenticati
 - API keys live only in `instance/config.json` (git-ignored) and never reach the browser.
 
 ## 📝 Version History
+
+### v1.2.0
+- **Harmony phase 2 (`music21+LLM`):** factual report (hash SHA-256, context fields), versioned prompt v1, validated JSON reading against the closed chord vocabulary, chunking with automatic split retry for reasoning models, `llm` state with full audit metadata (model, agent, prompt version/hash, report hash, calls), diff against the script proposal in the UI, report viewer.
 
 ### v1.1.0
 - **Harmony tab (phase 1 of the thesis `music21+LLM` method):** pre-reading gates (pitch state, leading line, time unit, provenance/OMR), weighted per-beat chord proposal (`music21 sob script`, parameters of Quadro L.1) side by side with `music21 sem ajustes`, Roman numeral + inversion + function (T/S/D, L-R3 cadential 6/4), per-measure staff viewer, JSON/CSV export, persisted `naive`/`script` states in `instance/analyses/<media_id>/`.

@@ -48,6 +48,15 @@ class AnalysisStore:
             pass
         return {"media_id": media_id, "states": {}}
 
+    def _write(self, media_id: str, data: dict[str, Any]) -> None:
+        directory = self._directory(media_id)
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / "harmony.json"
+        tmp = directory / "harmony.json.tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=1, ensure_ascii=False)
+        tmp.replace(target)
+
     def save_state(
         self,
         media_id: str,
@@ -58,8 +67,7 @@ class AnalysisStore:
     ) -> dict[str, Any]:
         if state not in STATES:
             raise ValueError(f"Unknown state: {state}")
-        directory = self._directory(media_id)
-        directory.mkdir(parents=True, exist_ok=True)
+        self._directory(media_id).mkdir(parents=True, exist_ok=True)
         with self._lock:
             data = self.load(media_id)
             data["media_id"] = media_id
@@ -69,11 +77,21 @@ class AnalysisStore:
                 "meta": meta or {},
                 "data": payload,
             }
-            target = directory / "harmony.json"
-            tmp = directory / "harmony.json.tmp"
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=1, ensure_ascii=False)
-            tmp.replace(target)
+            self._write(media_id, data)
+        return data
+
+    def get_context(self, media_id: str) -> dict[str, Any]:
+        context = self.load(media_id).get("context")
+        return context if isinstance(context, dict) else {}
+
+    def set_context(self, media_id: str, context: dict[str, Any]) -> dict[str, Any]:
+        self._directory(media_id).mkdir(parents=True, exist_ok=True)
+        with self._lock:
+            data = self.load(media_id)
+            data["media_id"] = media_id
+            data["context"] = context if isinstance(context, dict) else {}
+            data["updated_at"] = _utcnow()
+            self._write(media_id, data)
         return data
 
     def get_state(self, media_id: str, state: str) -> dict[str, Any] | None:

@@ -14,7 +14,19 @@ from .advanced import (
 )
 from .general import analyze_score
 from .harmony import HarmonyError, analyse_harmony, flat_script_chords
+from .llm_reading import (
+    ReadingError,
+    chunk_measure_indexes,
+    parse_llm_json,
+    validate_reading,
+)
 from .preflight import find_leading_line, first_time_unit, run_preflight
+from .report import (
+    build_harmony_report,
+    load_prompt_template,
+    render_harmony_report,
+    report_hash,
+)
 from .symmetry import (
     DEFAULT_MOTIF_LENGTH,
     analyze_symmetry,
@@ -26,6 +38,7 @@ __all__ = [
     "ADVANCED_ANALYSES",
     "DEFAULT_MOTIF_LENGTH",
     "HarmonyError",
+    "ReadingError",
     "analyse_harmony",
     "analyze_cadences",
     "analyze_chromatic",
@@ -40,8 +53,15 @@ __all__ = [
     "analyze_symmetry_tonal",
     "analyze_texture",
     "analyze_voice_leading",
+    "build_harmony_report",
+    "chunk_measure_indexes",
     "find_leading_line",
     "first_time_unit",
     "flat_script_chords",
+    "load_prompt_template",
+    "parse_llm_json",
+    "render_harmony_report",
+    "report_hash",
     "run_preflight",
+    "validate_reading",
 ]

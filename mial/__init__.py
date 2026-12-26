@@ -13,7 +13,7 @@ from .config import ConfigStore, DEFAULTS_PATH, PROJECT_ROOT, resolve_instance_d
 from .score import ScoreCache
 from .storage import MediaStore, UploadError
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 MAX_UPLOAD_BYTES = 60 * 1024 * 1024
 
